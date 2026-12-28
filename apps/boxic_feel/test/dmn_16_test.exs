@@ -91,6 +91,7 @@ defmodule Boxic.FEELDMN16Test do
 
     test "of durations counts seconds or months" do
       assert_number(~S|duration("P1DT1H").value|, 90_000)
+      assert_number(~S|duration("PT1.25S").value|, "1.25")
       assert_number(~S|duration("-PT1M").value|, -60)
       assert_number(~S|duration("P1Y1M").value|, 13)
       assert_number(~S|duration("-P1Y1M").value|, -13)
