@@ -183,9 +183,7 @@ defmodule Boxic.DMN.TCK do
       |> maybe_filter_group(opts)
       |> maybe_filter_label(opts)
 
-    results =
-      selected_cases
-      |> Enum.map(&Runner.execute/1)
+    results = Runner.execute_all(selected_cases)
 
     summary = summarize(results, length(cases), length(suite_cases))
     Reporter.write(results, summary, opts)

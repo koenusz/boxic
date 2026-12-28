@@ -137,6 +137,43 @@ defmodule Boxic.DMN.TCKTest do
     assert Loader.corpus_stats(root: root).missing_models == 1
   end
 
+  test "batch execution keeps case order, isolates inputs and reloads files on the next run" do
+    root = temporary_corpus_root()
+    File.mkdir_p!(root)
+    path = Path.join(root, "shared.dmn")
+
+    File.write!(path, """
+    <definitions id="defs" name="shared" namespace="urn:test">
+      <decision id="d" name="Decision">
+        <literalExpression><text>x</text></literalExpression>
+      </decision>
+    </definitions>
+    """)
+
+    first = %Boxic.DMN.TCK.Case{
+      model_path: path,
+      decision_name: "Decision",
+      metadata: %{},
+      inputs: %{"x" => "a"},
+      expected: "a",
+      expect_error: false
+    }
+
+    second = %{first | inputs: %{"x" => "b"}, expected: "b"}
+    cases = [first, %{first | load_error: :bad_case}, second]
+
+    assert [
+             %{status: :passed, actual: "a"},
+             %{status: :error, error: :bad_case},
+             %{status: :passed, actual: "b"}
+           ] = Runner.execute_all(cases)
+
+    File.rm!(path)
+
+    assert [%{status: :missing}, %{status: :error}, %{status: :missing}] =
+             Runner.execute_all(cases)
+  end
+
   test "expected-error results pass only when evaluation returns an error" do
     root = temporary_corpus_root()
     model_path = Path.join(root, "error-model.dmn")
