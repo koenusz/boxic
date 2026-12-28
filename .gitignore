@@ -34,3 +34,4 @@ erl_crash.dump
 /vendor/dmn-tck/docs/
 /vendor/dmn-tck/runners/
 /vendor/dmn-tck/utils/
+/artifacts/*/

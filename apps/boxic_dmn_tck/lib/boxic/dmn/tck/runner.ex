@@ -1,6 +1,6 @@
 defmodule Boxic.DMN.TCK.Runner do
   @moduledoc """
-  Executes one TCK case through Boxic.DMN.
+  Executes TCK cases through Boxic.DMN.
   """
 
   alias Boxic.DMN.TCK.Case
@@ -8,8 +8,35 @@ defmodule Boxic.DMN.TCK.Runner do
 
   @type result :: %{case: Case.t(), status: atom(), actual: term(), error: term()}
 
+  @doc """
+  Evaluate cases in order, reusing an immutable model for adjacent cases
+  from the same file. Each case still gets a fresh evaluation context.
+  """
+  @spec execute_all([Case.t()]) :: [result()]
+  def execute_all(cases) do
+    cases
+    |> Enum.chunk_by(& &1.model_path)
+    |> Enum.flat_map(fn [%Case{model_path: path} | _] = batch ->
+      model = if Enum.any?(batch, &runnable?/1), do: load_model(path)
+      Enum.map(batch, &execute(&1, model))
+    end)
+  end
+
   @spec execute(Case.t()) :: result()
-  def execute(%Case{group: "0076-feel-external-java"} = test_case) do
+  def execute(%Case{} = test_case), do: hd(execute_all([test_case]))
+
+  defp runnable?(test_case),
+    do: is_nil(test_case.load_error) and test_case.group != "0076-feel-external-java"
+
+  defp load_model(path) do
+    if File.exists?(path),
+      do: Boxic.DMN.load_file(path),
+      else: {:missing, {:model_not_found, path}}
+  rescue
+    exception -> {:exception, exception}
+  end
+
+  defp execute(%Case{group: "0076-feel-external-java"} = test_case, _model) do
     reason = %Boxic.FEEL.Error{
       code: :unsupported_expression,
       message: "Java external functions are not available on the Elixir runtime"
@@ -18,8 +45,8 @@ defmodule Boxic.DMN.TCK.Runner do
     %{case: test_case, status: :unsupported, actual: nil, error: reason}
   end
 
-  def execute(%Case{} = test_case) do
-    case run_case(test_case) do
+  defp execute(%Case{} = test_case, model) do
+    case run_case(test_case, model) do
       {:passed, actual} ->
         %{case: test_case, status: :passed, actual: actual, error: nil}
 
@@ -40,58 +67,52 @@ defmodule Boxic.DMN.TCK.Runner do
     end
   end
 
-  defp run_case(%Case{load_error: {:missing, reason}}), do: {:missing, reason}
-  defp run_case(%Case{load_error: reason}) when not is_nil(reason), do: {:error, reason}
+  defp run_case(%Case{load_error: {:missing, reason}}, _model), do: {:missing, reason}
+  defp run_case(%Case{load_error: reason}, _model) when not is_nil(reason), do: {:error, reason}
+  defp run_case(_test_case, {:missing, reason}), do: {:missing, reason}
+  defp run_case(_test_case, {:exception, exception}), do: {:error, exception}
 
-  defp run_case(%Case{model_path: model_path} = test_case) do
-    if not File.exists?(model_path) do
-      {:missing, {:model_not_found, model_path}}
-    else
-      case evaluate(test_case) do
-        {:ok, actual} when test_case.expect_error ->
-          if Comparator.semantic_equal?(actual, test_case.expected) do
-            {:passed, actual}
-          else
-            {:failed, actual}
-          end
+  defp run_case(test_case, model) do
+    case evaluate(test_case, model) do
+      {:ok, actual} ->
+        if Comparator.semantic_equal?(actual, test_case.expected),
+          do: {:passed, actual},
+          else: {:failed, actual}
 
-        {:ok, actual} ->
-          if Comparator.semantic_equal?(actual, test_case.expected) do
-            {:passed, actual}
-          else
-            {:failed, actual}
-          end
+      {:error, %Boxic.FEEL.Error{code: :unsupported_expression} = error} ->
+        {:unsupported, error}
 
-        {:error, %Boxic.FEEL.Error{code: :unsupported_expression} = error} ->
-          {:unsupported, error}
+      {:error, reason} when test_case.expect_error ->
+        {:passed_error, reason}
 
-        {:error, reason} when test_case.expect_error ->
-          {:passed_error, reason}
-
-        {:error, reason} ->
-          {:error, reason}
-      end
+      {:error, reason} ->
+        {:error, reason}
     end
   rescue
     exception -> {:error, exception}
   end
 
-  defp evaluate(test_case) do
-    with {:ok, model} <- Boxic.DMN.load(test_case.model_path) do
-      if test_case.metadata[:case_type] == "decisionService" do
-        case Boxic.DMN.evaluate_service(
-               model,
-               test_case.metadata[:invocable_name],
-               test_case.inputs
-             ) do
-          {:ok, value} when is_map(value) ->
-            {:ok, Map.get(value, test_case.decision_name, value)}
+  defp evaluate(test_case, model_result) do
+    with {:ok, model} <- model_result do
+      case test_case.metadata[:case_type] do
+        "decisionService" ->
+          case Boxic.DMN.evaluate_service(
+                 model,
+                 test_case.metadata[:invocable_name],
+                 test_case.inputs
+               ) do
+            {:ok, value} when is_map(value) ->
+              {:ok, Map.get(value, test_case.decision_name, value)}
 
-          result ->
-            result
-        end
-      else
-        Boxic.DMN.evaluate(model, test_case.decision_name, test_case.inputs)
+            result ->
+              result
+          end
+
+        "bkm" ->
+          Boxic.DMN.evaluate_bkm(model, test_case.metadata[:invocable_name], test_case.inputs)
+
+        _decision ->
+          Boxic.DMN.evaluate(model, test_case.decision_name, test_case.inputs)
       end
     end
   end

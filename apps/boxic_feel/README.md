@@ -11,7 +11,7 @@ Add `boxic_feel` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_feel, "~> 0.1.0"}
+    {:boxic_feel, "~> 0.2.0"}
   ]
 end
 ```
@@ -33,10 +33,14 @@ context = %{
 All public entry points return `{:ok, value}` or
 `{:error, %Boxic.FEEL.Error{}}`.
 
+Use `Boxic.FEEL.evaluate(expression, context, dialect: :b_feel)` for the
+DMN 1.6 B-FEEL dialect. The default dialect is FEEL. Dedicated unit tests
+cover B-FEEL because the pinned TCK has no B-FEEL cases.
+
 ## Compatibility
 
 Against the vendored official DMN Technology Compatibility Kit revision
-`0dbcaf9b98bc3af4e36d44a7aed95e9e85703a13`, Boxic passes 2,042 of the 2,060
+`0456e1a2fa5b9c2382cc7380cc6b95f0031e4793`, Boxic passes 2,042 of the 2,060
 selected FEEL cases. The remaining 18 are Java external-function integration
 cases and are reported explicitly as unsupported. Compatibility on the
 supported scope is 100%.
@@ -152,6 +156,8 @@ passed through `:external_functions`.
 
 Invalid arity, argument conversion failures, invalid return values, and
 exceptions raised by host code become structured `Boxic.FEEL.Error` values.
+Registered parameters have no names, so a call with named arguments is an
+`:arity_error`.
 External functions execute in the evaluator process, so application code should
 keep them deterministic and fast and should add its own timeout or isolation
 when calling remote services.

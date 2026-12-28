@@ -13,7 +13,7 @@ defmodule Boxic.InspectHexPackage do
 
     metadata = outer |> fetch!("metadata.config") |> consult_metadata!()
     assert_equal!("package name", metadata["name"], app)
-    assert_equal!("package version", metadata["version"], "0.1.0")
+    assert_equal!("package version", metadata["version"], "0.2.0")
     assert_equal!("package licenses", metadata["licenses"], ["Apache-2.0"])
 
     files =
@@ -81,7 +81,7 @@ defmodule Boxic.InspectHexPackage do
 
       requirement ->
         requirement = requirement |> normalize() |> Map.new()
-        assert_equal!("boxic_feel requirement", requirement["requirement"], "~> 0.1.0")
+        assert_equal!("boxic_feel requirement", requirement["requirement"], "~> 0.2.0")
     end
   end
 

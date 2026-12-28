@@ -1,7 +1,7 @@
 defmodule Boxic.FEEL.Builtins do
   @moduledoc false
 
-  alias Boxic.FEEL.Duration
+  alias Boxic.FEEL.{Duration, Semantics}
   alias Boxic.FEEL.DateTime, as: FeelDateTime
   alias Boxic.FEEL.Time, as: FeelTime
 
@@ -94,6 +94,9 @@ defmodule Boxic.FEEL.Builtins do
     range
   )
 
+  @range_relations ~w(before after meets met_by overlaps_before overlaps_after finishes
+                      finished_by includes during starts started_by coincides overlaps)
+
   @spec resolve(String.t()) :: {:ok, {:builtin, String.t()}} | {:ok, nil}
   def resolve(name) when is_binary(name) do
     if name in @builtins do
@@ -121,10 +124,19 @@ defmodule Boxic.FEEL.Builtins do
         result ->
           result
       end
+      |> null_if_not_finite()
     end
   rescue
     _ -> {:error, err(:evaluation_error, "built-in invocation failed")}
   end
+
+  # FEEL numbers are finite. Decimal reports an overflow, such as in sum([9e6144, 9e6144]),
+  # as an infinity, which is null.
+  defp null_if_not_finite({:ok, %Decimal{coef: coef}}) when not is_integer(coef), do: {:ok, nil}
+  defp null_if_not_finite(result), do: result
+
+  defp finite_number(%Decimal{coef: coef} = number) when is_integer(coef), do: number
+  defp finite_number(%Decimal{}), do: nil
 
   defp invoke_normalized(name, args) do
     case {name, args} do
@@ -269,22 +281,10 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, Date.utc_today()}
 
       {relation, [left, right]}
-      when relation in [
-             "before",
-             "after",
-             "meets",
-             "met_by",
-             "overlaps_before",
-             "overlaps_after",
-             "finishes",
-             "finished_by",
-             "includes",
-             "during",
-             "starts",
-             "started_by",
-             "coincides",
-             "overlaps"
-           ] ->
+      when relation in @range_relations and (is_nil(left) or is_nil(right)) ->
+        {:ok, nil}
+
+      {relation, [left, right]} when relation in @range_relations ->
         interval_relation(relation, left, right)
 
       {"count", [list]} when is_list(list) ->
@@ -303,18 +303,24 @@ defmodule Boxic.FEEL.Builtins do
         boolean_aggregate(values, :any)
 
       {"list_contains", [list, element]} when is_list(list) ->
-        {:ok, Enum.any?(list, &feel_equal?(&1, element))}
+        {:ok, Enum.any?(list, &Semantics.equal?(&1, element))}
 
       {"sum", [list]} when is_list(list) ->
         sum_list(list)
 
+      {"sum", values} when values != [] ->
+        sum_list(values)
+
       {"min", [list]} when is_list(list) ->
         min_list(list)
+
+      {"min", values} when values != [] ->
+        min_list(values)
 
       {"max", [list]} when is_list(list) ->
         max_list(list)
 
-      {"max", values} when length(values) > 1 ->
+      {"max", values} when values != [] ->
         max_list(values)
 
       {"mean", [list]} when is_list(list) ->
@@ -350,7 +356,7 @@ defmodule Boxic.FEEL.Builtins do
         indexes =
           list
           |> Enum.with_index(1)
-          |> Enum.filter(fn {value, _index} -> feel_equal?(value, match) end)
+          |> Enum.filter(fn {value, _index} -> Semantics.equal?(value, match) end)
           |> Enum.map(fn {_value, index} -> Decimal.new(index) end)
 
         {:ok, indexes}
@@ -447,16 +453,28 @@ defmodule Boxic.FEEL.Builtins do
         round_at_scale(value, scale, :ceiling)
 
       {"decimal", [%Decimal{} = value, %Decimal{} = scale]} ->
-        round_at_scale(value, scale, :half_even, truncate_scale: true)
+        round_at_scale(value, scale, :half_even)
+
+      {"round_up", [%Decimal{} = value]} ->
+        round_at_scale(value, Decimal.new(0), :up)
 
       {"round_up", [%Decimal{} = value, %Decimal{} = scale]} ->
         round_at_scale(value, scale, :up)
 
+      {"round_down", [%Decimal{} = value]} ->
+        round_at_scale(value, Decimal.new(0), :down)
+
       {"round_down", [%Decimal{} = value, %Decimal{} = scale]} ->
         round_at_scale(value, scale, :down)
 
+      {"round_half_up", [%Decimal{} = value]} ->
+        round_at_scale(value, Decimal.new(0), :half_up)
+
       {"round_half_up", [%Decimal{} = value, %Decimal{} = scale]} ->
         round_at_scale(value, scale, :half_up)
+
+      {"round_half_down", [%Decimal{} = value]} ->
+        round_at_scale(value, Decimal.new(0), :half_down)
 
       {"round_half_down", [%Decimal{} = value, %Decimal{} = scale]} ->
         round_at_scale(value, scale, :half_down)
@@ -492,10 +510,10 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, stringify_value(value)}
 
       {"number", [value]} when is_binary(value) ->
-        {:ok, Decimal.new(value)}
+        {:ok, value |> Decimal.new() |> finite_number()}
 
       {"number", [%Decimal{} = value]} ->
-        {:ok, value}
+        {:ok, finite_number(value)}
 
       {"number", [value, grouping_separator, decimal_separator]} when is_binary(value) ->
         parse_number(value, grouping_separator, decimal_separator)
@@ -550,6 +568,10 @@ defmodule Boxic.FEEL.Builtins do
 
       {"date_time", [%FeelDateTime{} = datetime, %FeelTime{} = time]} ->
         {:ok, FeelDateTime.new(datetime.date, time)}
+
+      {"date_time", [date, %FeelTime{} = time, zone]}
+      when is_binary(zone) and (is_struct(date, Date) or is_struct(date, FeelDateTime)) ->
+        date_time_with_zone(date, time, zone)
 
       {"date_time", [%DateTime{} = datetime, %Time{} = time]} ->
         DateTime.new(DateTime.to_date(datetime), time, datetime.time_zone)
@@ -652,7 +674,7 @@ defmodule Boxic.FEEL.Builtins do
     "range" => ["from"],
     "date" => [["from"], ["year", "month", "day"]],
     "time" => [["from"], ["hour", "minute", "second", "offset"]],
-    "date_time" => [["from"], ["date", "time"]]
+    "date_time" => [["from"], ["date", "time"], ["date", "time", "timezone"]]
   }
 
   defp normalize_args(name, args) do
@@ -747,9 +769,9 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   defp new_date(year, month, day) do
-    with {:ok, year} <- decimal_integer(year),
-         {:ok, month} <- decimal_integer(month),
-         {:ok, day} <- decimal_integer(day),
+    with {:ok, year} <- decimal_to_integer(year),
+         {:ok, month} <- decimal_to_integer(month),
+         {:ok, day} <- decimal_to_integer(day),
          true <- year in -999_999_999..999_999_999,
          {:ok, date} <- Date.new(year, month, day) do
       {:ok, date}
@@ -759,8 +781,8 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   defp new_time(hour, minute, second, offset) do
-    with {:ok, hour} <- decimal_integer(hour),
-         {:ok, minute} <- decimal_integer(minute),
+    with {:ok, hour} <- decimal_to_integer(hour),
+         {:ok, minute} <- decimal_to_integer(minute),
          {:ok, zone} <- time_zone(offset),
          {:ok, time} <- FeelTime.new(hour, minute, second, zone) do
       {:ok, time}
@@ -768,6 +790,19 @@ defmodule Boxic.FEEL.Builtins do
       _ -> {:error, err(:evaluation_error, "invalid time components")}
     end
   end
+
+  # DMN 1.6 `date and time(date, time, timezone)`: `time` must not carry its own zone.
+  defp date_time_with_zone(date, %FeelTime{zone: :floating} = time, zone) do
+    date = if is_struct(date, FeelDateTime), do: date.date, else: date
+
+    case FeelTime.with_zone(time, zone) do
+      {:ok, zoned} -> {:ok, FeelDateTime.new(date, zoned)}
+      :error -> {:error, err(:evaluation_error, "invalid time zone")}
+    end
+  end
+
+  defp date_time_with_zone(_date, _time, _zone),
+    do: {:error, err(:evaluation_error, "time must not have a time zone")}
 
   defp time_zone(nil), do: {:ok, :floating}
 
@@ -828,10 +863,8 @@ defmodule Boxic.FEEL.Builtins do
     String.slice(value, max(index, 0), count)
   end
 
-  defp round_at_scale(value, scale, mode, opts \\ []) do
-    scale = if opts[:truncate_scale], do: Decimal.round(scale, 0, :down), else: scale
-
-    case decimal_integer(scale) do
+  defp round_at_scale(value, scale, mode) do
+    case decimal_to_integer(scale) do
       {:ok, integer} when integer in -6111..6176 ->
         if integer >= max(value.exp * -1, 0),
           do: {:ok, value},
@@ -914,8 +947,8 @@ defmodule Boxic.FEEL.Builtins do
     end
   end
 
-  defp stddev(values) when length(values) < 2,
-    do: {:error, err(:evaluation_error, "stddev expects at least two numbers")}
+  # The standard deviation of fewer than two numbers is null.
+  defp stddev(values) when length(values) < 2, do: {:ok, nil}
 
   defp stddev(values) do
     with :ok <- validate_numeric_values(values) do
@@ -954,7 +987,7 @@ defmodule Boxic.FEEL.Builtins do
       normalized = replace_decimal_separator(without_grouping, decimal_separator)
 
       case Decimal.parse(normalized) do
-        {number, ""} -> {:ok, number}
+        {number, ""} -> {:ok, finite_number(number)}
         _ -> {:error, err(:evaluation_error, "invalid number literal")}
       end
     else
@@ -994,6 +1027,16 @@ defmodule Boxic.FEEL.Builtins do
     _ -> :error
   end
 
+  # DMN 1.6 (10.3.2.9.4): a number supplied where an integer is expected is
+  # implicitly converted by discarding its fractional part.
+  defp decimal_to_integer(value) do
+    value |> Decimal.round(0, :down) |> decimal_integer()
+  rescue
+    _ -> :error
+  end
+
+  defp sum_list([]), do: {:ok, nil}
+
   defp sum_list(values) do
     case Enum.all?(values, &match?(%Decimal{}, &1)) do
       true -> {:ok, Enum.reduce(values, Decimal.new("0"), &Decimal.add/2)}
@@ -1002,25 +1045,33 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   defp min_list([]), do: {:ok, nil}
-
-  defp min_list(values) do
-    case Enum.all?(values, &match?(%Decimal{}, &1)) do
-      true -> {:ok, Enum.reduce(values, fn value, current -> decimal_min(value, current) end)}
-      false -> {:error, err(:type_error, "min expects a list of numbers")}
-    end
-  end
+  defp min_list(values), do: extreme(values, :lt)
 
   defp max_list([]), do: {:ok, nil}
+  defp max_list(values), do: extreme(values, :gt)
 
-  defp max_list(values) do
-    case Enum.all?(values, &match?(%Decimal{}, &1)) do
-      true -> {:ok, Enum.reduce(values, fn value, current -> decimal_max(value, current) end)}
-      false -> {:error, err(:type_error, "max expects a list of numbers")}
+  # `min` and `max` take comparable items (Table 75): numbers, strings, dates, times,
+  # date-times, and durations, ordered as in Table 54. Items that cannot be compared with each
+  # other, such as a number and a string, or two durations of different kinds, give null, and
+  # so does an item that has no order at all, such as a list or a context.
+  defp extreme([first | rest], wanted) do
+    if Semantics.kind(first) == nil do
+      {:ok, nil}
+    else
+      Enum.reduce_while(rest, {:ok, first}, fn value, {:ok, current} ->
+        case Semantics.compare(value, current) do
+          :not_comparable -> {:halt, {:ok, nil}}
+          ^wanted -> {:cont, {:ok, value}}
+          _ordering -> {:cont, {:ok, current}}
+        end
+      end)
     end
   end
 
+  defp mean_list([]), do: {:ok, nil}
+
   defp mean_list(values) do
-    if values != [] and Enum.all?(values, &match?(%Decimal{}, &1)) do
+    if Enum.all?(values, &match?(%Decimal{}, &1)) do
       {:ok,
        values
        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
@@ -1031,16 +1082,8 @@ defmodule Boxic.FEEL.Builtins do
     end
   end
 
-  defp decimal_min(value, current) do
-    if Decimal.compare(value, current) == :lt, do: value, else: current
-  end
-
-  defp decimal_max(value, current) do
-    if Decimal.compare(value, current) == :gt, do: value, else: current
-  end
-
   defp insert_before(list, position, value) do
-    with {:ok, position} <- decimal_integer(position),
+    with {:ok, position} <- decimal_to_integer(position),
          true <- position != 0 and abs(position) <= length(list) + 1 do
       index = if position > 0, do: position - 1, else: length(list) + position + 1
       {:ok, List.insert_at(list, index, value)}
@@ -1050,7 +1093,7 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   defp remove_at(list, position) do
-    with {:ok, position} <- decimal_integer(position),
+    with {:ok, position} <- decimal_to_integer(position),
          true <- position != 0 and abs(position) <= length(list) do
       index = if position > 0, do: position - 1, else: length(list) + position
       {:ok, List.delete_at(list, index)}
@@ -1078,7 +1121,7 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   defp sublist(list, start, requested_length) do
-    with {:ok, start} <- decimal_integer(start),
+    with {:ok, start} <- decimal_to_integer(start),
          true <- start != 0,
          {:ok, count} <- sublist_length(requested_length),
          index = if(start > 0, do: start - 1, else: length(list) + start),
@@ -1093,7 +1136,7 @@ defmodule Boxic.FEEL.Builtins do
   defp sublist_length(nil), do: {:ok, nil}
 
   defp sublist_length(value) do
-    with {:ok, length} <- decimal_integer(value),
+    with {:ok, length} <- decimal_to_integer(value),
          true <- length >= 0,
          do: {:ok, length},
          else: (_ -> :error)
@@ -1101,7 +1144,7 @@ defmodule Boxic.FEEL.Builtins do
 
   defp distinct(values) do
     Enum.reduce(values, [], fn value, result ->
-      if Enum.any?(result, &feel_equal?(&1, value)), do: result, else: result ++ [value]
+      if Enum.any?(result, &Semantics.equal?(&1, value)), do: result, else: result ++ [value]
     end)
   end
 
@@ -1111,26 +1154,6 @@ defmodule Boxic.FEEL.Builtins do
       value -> [value]
     end)
   end
-
-  defp feel_equal?(%Decimal{} = left, %Decimal{} = right), do: Decimal.equal?(left, right)
-
-  defp feel_equal?(%FeelTime{} = left, %FeelTime{} = right),
-    do: FeelTime.compare(left, right) == :eq
-
-  defp feel_equal?(%FeelDateTime{} = left, %FeelDateTime{} = right),
-    do: FeelDateTime.compare(left, right) == :eq
-
-  defp feel_equal?(left, right) when is_list(left) and is_list(right) do
-    length(left) == length(right) and
-      Enum.zip(left, right) |> Enum.all?(fn {a, b} -> feel_equal?(a, b) end)
-  end
-
-  defp feel_equal?(left, right) when is_map(left) and is_map(right) do
-    Map.keys(left) |> MapSet.new() == Map.keys(right) |> MapSet.new() and
-      Enum.all?(left, fn {key, value} -> feel_equal?(value, Map.fetch!(right, key)) end)
-  end
-
-  defp feel_equal?(left, right), do: left == right
 
   defp string_join(values, delimiter) do
     values = Enum.reject(values, &is_nil/1)
@@ -1216,14 +1239,13 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   defp interval_relation("before", left, right), do: {:ok, before?(left, right)}
-  defp interval_relation("after", left, right), do: {:ok, before?(right, left)}
+  defp interval_relation("after", left, right), do: {:ok, after?(left, right)}
 
   defp interval_relation("meets", %Boxic.FEEL.Range{} = left, %Boxic.FEEL.Range{} = right),
-    do:
-      {:ok,
-       endpoint_equal?(left.end, right.start) and left.end_inclusive and right.start_inclusive}
+    do: {:ok, meets?(left, right)}
 
-  defp interval_relation("met_by", left, right), do: interval_relation("meets", right, left)
+  defp interval_relation("met_by", %Boxic.FEEL.Range{} = left, %Boxic.FEEL.Range{} = right),
+    do: {:ok, met_by?(left, right)}
 
   defp interval_relation(
          "overlaps_before",
@@ -1232,119 +1254,412 @@ defmodule Boxic.FEEL.Builtins do
        ),
        do: {:ok, overlaps_before?(left, right)}
 
-  defp interval_relation("overlaps_after", left, right),
-    do: interval_relation("overlaps_before", right, left)
+  defp interval_relation(
+         "overlaps_after",
+         %Boxic.FEEL.Range{} = left,
+         %Boxic.FEEL.Range{} = right
+       ),
+       do: {:ok, overlaps_after?(left, right)}
 
   defp interval_relation("includes", %Boxic.FEEL.Range{} = range, value),
     do: {:ok, includes?(range, value)}
 
   defp interval_relation("during", value, %Boxic.FEEL.Range{} = range),
-    do: {:ok, includes?(range, value)}
+    do: {:ok, during?(value, range)}
 
   defp interval_relation("starts", value, %Boxic.FEEL.Range{} = range),
     do: {:ok, starts?(value, range)}
 
-  defp interval_relation("started_by", range, value),
-    do: interval_relation("starts", value, range)
+  defp interval_relation("started_by", %Boxic.FEEL.Range{} = range, value),
+    do: {:ok, started_by?(range, value)}
 
   defp interval_relation("finishes", value, %Boxic.FEEL.Range{} = range),
     do: {:ok, finishes?(value, range)}
 
-  defp interval_relation("finished_by", range, value),
-    do: interval_relation("finishes", value, range)
+  defp interval_relation("finished_by", %Boxic.FEEL.Range{} = range, value),
+    do: {:ok, finished_by?(range, value)}
 
   defp interval_relation("coincides", left, right), do: {:ok, coincides?(left, right)}
 
   defp interval_relation("overlaps", %Boxic.FEEL.Range{} = left, %Boxic.FEEL.Range{} = right),
-    do: {:ok, intervals_intersect?(left, right) and not coincides?(left, right)}
+    do: {:ok, overlaps?(left, right)}
 
   defp interval_relation(_relation, _left, _right),
     do: {:error, err(:type_error, "invalid interval relation operands")}
 
-  defp before?(%Boxic.FEEL.Range{} = left, %Boxic.FEEL.Range{} = right),
-    do: endpoint_before?(left.end, left.end_inclusive, right.start, right.start_inclusive)
+  # The relations below are the formulas of DMN 1.5 Table 78 ("Semantics of range functions"),
+  # written the way the table writes them. `point`, `point1`, and `point2` are values;
+  # `range`, `range1`, and `range2` are ranges, and "range.end included" is the flag
+  # `end_inclusive` of the range.
+  #
+  # The formulas are logic over `<`, `=`, and `>` of endpoints, evaluated as FEEL evaluates `and`,
+  # `or`, and `not`: with null as the third value. Endpoints that cannot be compared with each
+  # other, such as a number and a string, or a null endpoint, make the comparison null, and the
+  # relation is null unless a `false` or a `true` elsewhere in the formula decides it.
 
-  defp before?(%Boxic.FEEL.Range{} = left, right),
-    do: endpoint_before?(left.end, left.end_inclusive, right, true)
+  # before(point1, point2) ...
+  defp before?(%Boxic.FEEL.Range{} = range1, %Boxic.FEEL.Range{} = range2) do
+    # (d) range1.end < range2.start or
+    #     ((not(range1.end included) or not(range2.start included)) and
+    #      range1.end = range2.start)
+    any3([
+      lt(range1.end, range2.start),
+      all3([
+        any3([not3(range1.end_inclusive), not3(range2.start_inclusive)]),
+        eq(range1.end, range2.start)
+      ])
+    ])
+  end
 
-  defp before?(left, %Boxic.FEEL.Range{} = right),
-    do: endpoint_before?(left, true, right.start, right.start_inclusive)
+  defp before?(%Boxic.FEEL.Range{} = range, point) do
+    # (c) range.end < point or (range.end = point and not(range.end included))
+    any3([lt(range.end, point), all3([eq(range.end, point), not3(range.end_inclusive)])])
+  end
 
-  defp before?(left, right), do: endpoint_compare(left, right) == :lt
+  defp before?(point, %Boxic.FEEL.Range{} = range) do
+    # (b) point < range.start or (point = range.start and not(range.start included))
+    any3([lt(point, range.start), all3([eq(point, range.start), not3(range.start_inclusive)])])
+  end
 
-  defp endpoint_before?(left, left_inclusive, right, right_inclusive) do
-    case endpoint_compare(left, right) do
-      :lt -> true
-      :eq -> not (left_inclusive and right_inclusive)
-      :gt -> false
+  # (a) point1 < point2
+  defp before?(point1, point2), do: lt(point1, point2)
+
+  # after(point1, point2) ...
+  defp after?(%Boxic.FEEL.Range{} = range1, %Boxic.FEEL.Range{} = range2) do
+    # (d) range1.start > range2.end or
+    #     ((not(range1.start included) or not(range2.end included)) and
+    #      range1.start = range2.end)
+    any3([
+      gt(range1.start, range2.end),
+      all3([
+        any3([not3(range1.start_inclusive), not3(range2.end_inclusive)]),
+        eq(range1.start, range2.end)
+      ])
+    ])
+  end
+
+  defp after?(%Boxic.FEEL.Range{} = range, point) do
+    # (c) range.start > point or (range.start = point and not(range.start included))
+    any3([gt(range.start, point), all3([eq(range.start, point), not3(range.start_inclusive)])])
+  end
+
+  defp after?(point, %Boxic.FEEL.Range{} = range) do
+    # (b) point > range.end or (point = range.end and not(range.end included))
+    any3([gt(point, range.end), all3([eq(point, range.end), not3(range.end_inclusive)])])
+  end
+
+  # (a) point1 > point2
+  defp after?(point1, point2), do: gt(point1, point2)
+
+  # (a) meets(range1, range2): range1.end included and range2.start included and
+  #     range1.end = range2.start
+  defp meets?(range1, range2) do
+    all3([range1.end_inclusive, range2.start_inclusive, eq(range1.end, range2.start)])
+  end
+
+  # (a) met by(range1, range2): range1.start included and range2.end included and
+  #     range1.start = range2.end
+  defp met_by?(range1, range2) do
+    all3([range1.start_inclusive, range2.end_inclusive, eq(range1.start, range2.end)])
+  end
+
+  # (a) overlaps(range1, range2):
+  #     (range1.end > range2.start or
+  #      (range1.end = range2.start and range1.end included and range2.start included)) and
+  #     (range1.start < range2.end or
+  #      (range1.start = range2.end and range1.start included and range2.end included))
+  defp overlaps?(range1, range2) do
+    all3([
+      any3([
+        gt(range1.end, range2.start),
+        all3([eq(range1.end, range2.start), range1.end_inclusive, range2.start_inclusive])
+      ]),
+      any3([
+        lt(range1.start, range2.end),
+        all3([eq(range1.start, range2.end), range1.start_inclusive, range2.end_inclusive])
+      ])
+    ])
+  end
+
+  # (a) overlaps before(range1, range2):
+  #     (range1.start < range2.start or
+  #      (range1.start = range2.start and range1.start included and
+  #       not(range2.start included))) and
+  #     (range1.end > range2.start or
+  #      (range1.end = range2.start and range1.end included and range2.start included)) and
+  #     (range1.end < range2.end or
+  #      (range1.end = range2.end and (not(range1.end included) or range2.end included)))
+  defp overlaps_before?(range1, range2) do
+    all3([
+      any3([
+        lt(range1.start, range2.start),
+        all3([
+          eq(range1.start, range2.start),
+          range1.start_inclusive,
+          not3(range2.start_inclusive)
+        ])
+      ]),
+      any3([
+        gt(range1.end, range2.start),
+        all3([eq(range1.end, range2.start), range1.end_inclusive, range2.start_inclusive])
+      ]),
+      any3([
+        lt(range1.end, range2.end),
+        all3([
+          eq(range1.end, range2.end),
+          any3([not3(range1.end_inclusive), range2.end_inclusive])
+        ])
+      ])
+    ])
+  end
+
+  # (a) overlaps after(range1, range2):
+  #     (range2.start < range1.start or
+  #      (range2.start = range1.start and range2.start included and
+  #       not(range1.start included))) and
+  #     (range2.end > range1.start or
+  #      (range2.end = range1.start and range2.end included and range1.start included)) and
+  #     (range2.end < range1.end or
+  #      (range2.end = range1.end and (not(range2.end included) or range1.end included)))
+  defp overlaps_after?(range1, range2) do
+    all3([
+      any3([
+        lt(range2.start, range1.start),
+        all3([
+          eq(range2.start, range1.start),
+          range2.start_inclusive,
+          not3(range1.start_inclusive)
+        ])
+      ]),
+      any3([
+        gt(range2.end, range1.start),
+        all3([eq(range2.end, range1.start), range2.end_inclusive, range1.start_inclusive])
+      ]),
+      any3([
+        lt(range2.end, range1.end),
+        all3([
+          eq(range2.end, range1.end),
+          any3([not3(range2.end_inclusive), range1.end_inclusive])
+        ])
+      ])
+    ])
+  end
+
+  # finishes(point, range) ...
+  defp finishes?(%Boxic.FEEL.Range{} = range1, %Boxic.FEEL.Range{} = range2) do
+    # (b) range1.end included = range2.end included and range1.end = range2.end and
+    #     (range1.start > range2.start or
+    #      (range1.start = range2.start and
+    #       (not(range1.start included) or range2.start included)))
+    all3([
+      range1.end_inclusive == range2.end_inclusive,
+      eq(range1.end, range2.end),
+      any3([
+        gt(range1.start, range2.start),
+        all3([
+          eq(range1.start, range2.start),
+          any3([not3(range1.start_inclusive), range2.start_inclusive])
+        ])
+      ])
+    ])
+  end
+
+  # (a) range.end included and range.end = point
+  defp finishes?(point, range), do: all3([range.end_inclusive, eq(range.end, point)])
+
+  # finished by(range, point) ...
+  defp finished_by?(%Boxic.FEEL.Range{} = range1, %Boxic.FEEL.Range{} = range2) do
+    # (b) range1.end included = range2.end included and range1.end = range2.end and
+    #     (range1.start < range2.start or
+    #      (range1.start = range2.start and
+    #       (range1.start included or not(range2.start included))))
+    all3([
+      range1.end_inclusive == range2.end_inclusive,
+      eq(range1.end, range2.end),
+      any3([
+        lt(range1.start, range2.start),
+        all3([
+          eq(range1.start, range2.start),
+          any3([range1.start_inclusive, not3(range2.start_inclusive)])
+        ])
+      ])
+    ])
+  end
+
+  # (a) range.end included and range.end = point
+  defp finished_by?(range, point), do: all3([range.end_inclusive, eq(range.end, point)])
+
+  # includes(range, point) ...
+  defp includes?(range1, %Boxic.FEEL.Range{} = range2) do
+    # (b) (range1.start < range2.start or
+    #      (range1.start = range2.start and
+    #       (range1.start included or not(range2.start included)))) and
+    #     (range1.end > range2.end or
+    #      (range1.end = range2.end and (range1.end included or not(range2.end included))))
+    all3([
+      any3([
+        lt(range1.start, range2.start),
+        all3([
+          eq(range1.start, range2.start),
+          any3([range1.start_inclusive, not3(range2.start_inclusive)])
+        ])
+      ]),
+      any3([
+        gt(range1.end, range2.end),
+        all3([
+          eq(range1.end, range2.end),
+          any3([range1.end_inclusive, not3(range2.end_inclusive)])
+        ])
+      ])
+    ])
+  end
+
+  defp includes?(range, point), do: point_in_range?(range, point)
+
+  # during(point, range) ...
+  defp during?(%Boxic.FEEL.Range{} = range1, %Boxic.FEEL.Range{} = range2) do
+    # (b) (range2.start < range1.start or
+    #      (range2.start = range1.start and
+    #       (range2.start included or not(range1.start included)))) and
+    #     (range2.end > range1.end or
+    #      (range2.end = range1.end and (range2.end included or not(range1.end included))))
+    all3([
+      any3([
+        lt(range2.start, range1.start),
+        all3([
+          eq(range2.start, range1.start),
+          any3([range2.start_inclusive, not3(range1.start_inclusive)])
+        ])
+      ]),
+      any3([
+        gt(range2.end, range1.end),
+        all3([
+          eq(range2.end, range1.end),
+          any3([range2.end_inclusive, not3(range1.end_inclusive)])
+        ])
+      ])
+    ])
+  end
+
+  defp during?(point, range), do: point_in_range?(range, point)
+
+  # (a) of includes(range, point) and of during(point, range):
+  #     (range.start < point and range.end > point) or
+  #     (range.start = point and range.start included) or
+  #     (range.end = point and range.end included)
+  defp point_in_range?(range, point) do
+    any3([
+      all3([lt(range.start, point), gt(range.end, point)]),
+      all3([eq(range.start, point), range.start_inclusive]),
+      all3([eq(range.end, point), range.end_inclusive])
+    ])
+  end
+
+  # starts(point, range) ...
+  defp starts?(%Boxic.FEEL.Range{} = range1, %Boxic.FEEL.Range{} = range2) do
+    # (b) range1.start = range2.start and range1.start included = range2.start included and
+    #     (range1.end < range2.end or
+    #      (range1.end = range2.end and (not(range1.end included) or range2.end included)))
+    all3([
+      eq(range1.start, range2.start),
+      range1.start_inclusive == range2.start_inclusive,
+      any3([
+        lt(range1.end, range2.end),
+        all3([
+          eq(range1.end, range2.end),
+          any3([not3(range1.end_inclusive), range2.end_inclusive])
+        ])
+      ])
+    ])
+  end
+
+  # (a) range.start = point and range.start included
+  defp starts?(point, range), do: all3([eq(range.start, point), range.start_inclusive])
+
+  # started by(range, point) ...
+  defp started_by?(%Boxic.FEEL.Range{} = range1, %Boxic.FEEL.Range{} = range2) do
+    # (b) range1.start = range2.start and range1.start included = range2.start included and
+    #     (range2.end < range1.end or
+    #      (range2.end = range1.end and (not(range2.end included) or range1.end included)))
+    all3([
+      eq(range1.start, range2.start),
+      range1.start_inclusive == range2.start_inclusive,
+      any3([
+        lt(range2.end, range1.end),
+        all3([
+          eq(range2.end, range1.end),
+          any3([not3(range2.end_inclusive), range1.end_inclusive])
+        ])
+      ])
+    ])
+  end
+
+  # (a) range.start = point and range.start included
+  defp started_by?(range, point), do: all3([eq(range.start, point), range.start_inclusive])
+
+  # coincides(point1, point2) ...
+  defp coincides?(%Boxic.FEEL.Range{} = range1, %Boxic.FEEL.Range{} = range2) do
+    # (b) range1.start = range2.start and range1.start included = range2.start included and
+    #     range1.end = range2.end and range1.end included = range2.end included
+    all3([
+      eq(range1.start, range2.start),
+      range1.start_inclusive == range2.start_inclusive,
+      eq(range1.end, range2.end),
+      range1.end_inclusive == range2.end_inclusive
+    ])
+  end
+
+  # (a) point1 = point2. This is the equality of `=`.
+  defp coincides?(point1, point2), do: Semantics.equal(point1, point2)
+
+  # `<`, `=`, and `>` of two endpoints, or null when they have no order.
+  defp lt(left, right), do: ordered?(left, right, :lt)
+  defp eq(left, right), do: ordered?(left, right, :eq)
+  defp gt(left, right), do: ordered?(left, right, :gt)
+
+  defp ordered?(left, right, expected) do
+    case Semantics.compare(left, right) do
+      :not_comparable -> nil
+      ^expected -> true
+      _other -> false
     end
   end
 
-  defp overlaps_before?(left, right) do
-    starts_before =
-      endpoint_compare(left.start, right.start) == :lt or
-        (endpoint_equal?(left.start, right.start) and left.start_inclusive and
-           not right.start_inclusive)
-
-    ends_no_later = endpoint_compare(left.end, right.end) != :gt
-    starts_before and ends_no_later and intervals_intersect?(left, right)
+  # FEEL's `and`, `or`, and `not` (Tables 50 and 51), over a list of operands.
+  defp all3(operands) do
+    cond do
+      Enum.any?(operands, &(&1 == false)) -> false
+      Enum.any?(operands, &is_nil/1) -> nil
+      true -> true
+    end
   end
 
-  defp intervals_intersect?(left, right) do
-    not before?(left, right) and not before?(right, left)
+  defp any3(operands) do
+    cond do
+      Enum.any?(operands, &(&1 == true)) -> true
+      Enum.any?(operands, &is_nil/1) -> nil
+      true -> false
+    end
   end
 
-  defp includes?(range, %Boxic.FEEL.Range{} = inner) do
-    lower_ok =
-      endpoint_compare(range.start, inner.start) == :lt or
-        (endpoint_equal?(range.start, inner.start) and
-           (range.start_inclusive or not inner.start_inclusive))
-
-    upper_ok =
-      endpoint_compare(range.end, inner.end) == :gt or
-        (endpoint_equal?(range.end, inner.end) and
-           (range.end_inclusive or not inner.end_inclusive))
-
-    lower_ok and upper_ok
-  end
-
-  defp includes?(range, value) do
-    lower = endpoint_compare(value, range.start)
-    upper = endpoint_compare(value, range.end)
-    lower_ok = lower == :gt or (lower == :eq and range.start_inclusive)
-    upper_ok = upper == :lt or (upper == :eq and range.end_inclusive)
-    lower_ok and upper_ok
-  end
-
-  defp starts?(%Boxic.FEEL.Range{} = value, range),
-    do:
-      endpoint_equal?(value.start, range.start) and value.start_inclusive == range.start_inclusive
-
-  defp starts?(value, range), do: endpoint_equal?(value, range.start) and range.start_inclusive
-
-  defp finishes?(%Boxic.FEEL.Range{} = value, range),
-    do: endpoint_equal?(value.end, range.end) and value.end_inclusive == range.end_inclusive
-
-  defp finishes?(value, range), do: endpoint_equal?(value, range.end) and range.end_inclusive
-
-  defp coincides?(%Boxic.FEEL.Range{} = left, %Boxic.FEEL.Range{} = right) do
-    endpoint_equal?(left.start, right.start) and endpoint_equal?(left.end, right.end) and
-      left.start_inclusive == right.start_inclusive and left.end_inclusive == right.end_inclusive
-  end
-
-  defp coincides?(left, right), do: feel_equal?(left, right)
-
-  defp endpoint_equal?(left, right), do: endpoint_compare(left, right) == :eq
-  defp endpoint_compare(%Decimal{} = left, %Decimal{} = right), do: Decimal.compare(left, right)
-  defp endpoint_compare(%Date{} = left, %Date{} = right), do: Date.compare(left, right)
-  defp endpoint_compare(left, right) when left < right, do: :lt
-  defp endpoint_compare(left, right) when left > right, do: :gt
-  defp endpoint_compare(_left, _right), do: :eq
+  defp not3(true), do: false
+  defp not3(false), do: true
+  defp not3(_other), do: nil
 
   defp stringify_value(value) when is_binary(value), do: "\"#{escape_string(value)}\""
   defp stringify_value(%Decimal{} = value), do: Decimal.to_string(value, :normal)
   defp stringify_value(value) when is_boolean(value), do: Atom.to_string(value)
   defp stringify_value(nil), do: "null"
+  defp stringify_value(%Date{} = value), do: ~s|@"#{Date.to_iso8601(value)}"|
+  defp stringify_value(%FeelTime{} = value), do: ~s|@"#{FeelTime.to_string(value)}"|
+  defp stringify_value(%FeelDateTime{} = value), do: ~s|@"#{FeelDateTime.to_string(value)}"|
+  defp stringify_value(%Duration{} = value), do: ~s|@"#{Duration.to_string(value)}"|
+
+  defp stringify_value(%Boxic.FEEL.Range{} = range) do
+    open = if range.start_inclusive, do: "[", else: "("
+    close = if range.end_inclusive, do: "]", else: ")"
+    open <> stringify_value(range.start) <> ".." <> stringify_value(range.end) <> close
+  end
 
   defp stringify_value(value) when is_list(value),
     do: "[" <> Enum.map_join(value, ", ", &stringify_value/1) <> "]"

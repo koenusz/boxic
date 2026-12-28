@@ -19,6 +19,21 @@ defmodule Boxic.DMN.Evaluator do
   alias Boxic.DMN.DecisionTable, as: DecisionTableEvaluator
   alias Boxic.FEEL.ExternalFunctions
 
+  @singleton_unwrap_types [
+    "string",
+    "number",
+    "boolean",
+    "date",
+    "time",
+    "date and time",
+    "dateTime",
+    "duration",
+    "dayTimeDuration",
+    "yearMonthDuration",
+    "days and time duration",
+    "years and months duration"
+  ]
+
   @type evaluation_error ::
           Boxic.FEEL.Error.t()
           | {atom(), term()}
@@ -26,40 +41,85 @@ defmodule Boxic.DMN.Evaluator do
           | {atom(), term(), term(), term()}
 
   @spec evaluate(Model.t(), String.t(), map()) :: {:ok, term()} | {:error, evaluation_error()}
-  def evaluate(%Model{} = model, decision_name, context \\ %{})
+  def evaluate(model, decision_name, context \\ %{})
+
+  def evaluate(%Model{} = model, decision_name, context)
       when is_binary(decision_name) and is_map(context) do
-    with {:ok, context} <- coerce_input_context(model, context),
+    with {:ok, context} <- coerce_input_context(model, model_context(model, context)),
          {:ok, decision} <- find_decision(model, decision_name),
          {:ok, value, _memo} <- evaluate_decision(model, decision, context, %{}, %{}) do
       {:ok, value}
     end
   end
 
+  def evaluate(model, decision_name, context),
+    do: {:error, invalid_evaluation_argument(model, decision_name, context)}
+
   @spec evaluate(Model.t(), String.t(), map(), keyword()) ::
           {:ok, term()} | {:error, evaluation_error()}
   def evaluate(%Model{} = model, decision_name, context, opts)
-      when is_binary(decision_name) and is_map(context) and is_list(opts) do
-    external_context =
-      case Keyword.get(opts, :external_functions) do
-        nil -> %{}
-        registry -> ExternalFunctions.to_context(registry)
-      end
-
-    evaluate(model, decision_name, Map.merge(context, external_context))
+      when is_binary(decision_name) and is_map(context) do
+    with true <- Keyword.keyword?(opts),
+         {:ok, external_context} <- external_context(Keyword.get(opts, :external_functions)) do
+      evaluate(model, decision_name, Map.merge(context, external_context))
+    else
+      false -> {:error, {:invalid_options, opts}}
+      {:error, _reason} = error -> error
+    end
   end
+
+  def evaluate(model, decision_name, context, _opts),
+    do: {:error, invalid_evaluation_argument(model, decision_name, context)}
+
+  defp external_context(nil), do: {:ok, %{}}
+
+  defp external_context(registry) do
+    {:ok, ExternalFunctions.to_context(registry)}
+  rescue
+    _ in [FunctionClauseError, UndefinedFunctionError] ->
+      {:error, {:invalid_external_functions, registry}}
+  end
+
+  defp invalid_evaluation_argument(model, decision_name, context) do
+    cond do
+      not match?(%Model{}, model) -> {:invalid_model, model}
+      not is_binary(decision_name) -> {:invalid_decision_name, decision_name}
+      not is_map(context) -> {:invalid_context, context}
+    end
+  end
+
+  @spec evaluate_bkm(Model.t(), String.t(), map() | list()) ::
+          {:ok, term()} | {:error, evaluation_error()}
+  def evaluate_bkm(%Model{} = model, bkm_name, arguments) when is_binary(bkm_name) do
+    with {:ok, args} <- invocation_arguments(arguments),
+         {:ok, bkm} <- find_bkm(model, bkm_name) do
+      invoke_bkm_from_feel(model, bkm, model_context(model, %{}), args)
+    end
+  end
+
+  def evaluate_bkm(%Model{}, name, _arguments), do: {:error, {:invalid_bkm_name, name}}
+  def evaluate_bkm(model, _name, _arguments), do: {:error, {:invalid_model, model}}
 
   @spec evaluate_service(Model.t(), String.t(), map() | list()) ::
           {:ok, term()} | {:error, evaluation_error()}
-  def evaluate_service(%Model{} = model, service_name, arguments)
-      when is_binary(service_name) and (is_map(arguments) or is_list(arguments)) do
-    with {:ok, service} <- find_service(model, service_name) do
-      args =
-        if is_map(arguments),
-          do: Enum.map(arguments, fn {name, value} -> {:named_arg, name, value} end),
-          else: arguments
-
-      invoke_decision_service(model, service, %{}, args)
+  def evaluate_service(%Model{} = model, service_name, arguments) when is_binary(service_name) do
+    with {:ok, args} <- invocation_arguments(arguments),
+         {:ok, service} <- find_service(model, service_name) do
+      invoke_decision_service(model, service, model_context(model, %{}), args)
     end
+  end
+
+  def evaluate_service(%Model{}, name, _arguments), do: {:error, {:invalid_service_name, name}}
+  def evaluate_service(model, _name, _arguments), do: {:error, {:invalid_model, model}}
+
+  defp invocation_arguments(arguments) when is_non_struct_map(arguments) do
+    {:ok, Enum.map(arguments, fn {name, value} -> {:named_arg, name, value} end)}
+  end
+
+  defp invocation_arguments(arguments) do
+    if is_list(arguments) and not List.improper?(arguments),
+      do: {:ok, arguments},
+      else: {:error, {:invalid_arguments, arguments}}
   end
 
   defp evaluate_decision(model, decision, context, memo, visiting) do
@@ -78,7 +138,7 @@ defmodule Boxic.DMN.Evaluator do
                resolve_requirements(model, decision, context, memo, visiting),
              {:ok, value} <- evaluate_expression(decision.expression, dependency_context, model),
              {:ok, value} <-
-               coerce_type(value, decision.variable && decision.variable.type_ref, model) do
+               coerce_result(value, decision.variable && decision.variable.type_ref, model) do
           {:ok, value, Map.put(memo, decision.id, value)}
         else
           nil -> {:error, {:missing_expression, decision.id}}
@@ -88,13 +148,18 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_expression(%LiteralExpression{text: text, type_ref: type_ref}, context, model)
+  defp evaluate_expression(
+         %LiteralExpression{text: text, type_ref: type_ref, expression_language: language},
+         context,
+         model
+       )
        when is_binary(text) do
+    context = with_expression_language(context, language)
     {text, context} = FEEL.normalize_names(text, context)
     context = Map.put(context, "__feel_types__", model.item_definitions)
 
     with {:ok, value} <- Boxic.FEEL.evaluate(text, context) do
-      coerce_type(value, type_ref, model)
+      coerce_result(value, type_ref, model)
     end
   end
 
@@ -163,8 +228,7 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp evaluate_expression(%FilterExpression{} = expression, context, model) do
-    with {:ok, source} <- evaluate_expression(expression.source, context, model),
-         true <- is_list(source) do
+    with {:ok, source} <- evaluate_collection(expression.source, context, model) do
       Enum.reduce_while(source, {:ok, []}, fn item, {:ok, result} ->
         case evaluate_expression(expression.match, bind_boxed_item(context, item), model) do
           {:ok, true} -> {:cont, {:ok, result ++ [item]}}
@@ -173,15 +237,11 @@ defmodule Boxic.DMN.Evaluator do
           {:error, _reason} = error -> {:halt, error}
         end
       end)
-    else
-      false -> {:error, {:type_error, :list}}
-      {:error, _reason} = error -> error
     end
   end
 
   defp evaluate_expression(%IteratorExpression{kind: :for} = expression, context, model) do
-    with {:ok, source} <- evaluate_expression(expression.source, context, model),
-         true <- is_list(source) do
+    with {:ok, source} <- evaluate_collection(expression.source, context, model) do
       Enum.reduce_while(source, {:ok, []}, fn item, {:ok, result} ->
         case evaluate_expression(
                expression.body,
@@ -192,19 +252,12 @@ defmodule Boxic.DMN.Evaluator do
           {:error, _reason} = error -> {:halt, error}
         end
       end)
-    else
-      false -> {:error, {:type_error, :list}}
-      {:error, _reason} = error -> error
     end
   end
 
   defp evaluate_expression(%IteratorExpression{} = expression, context, model) do
-    with {:ok, source} <- evaluate_expression(expression.source, context, model),
-         true <- is_list(source) do
+    with {:ok, source} <- evaluate_collection(expression.source, context, model) do
       evaluate_boxed_quantifier(expression.kind, source, expression, context, model)
-    else
-      false -> {:error, {:type_error, :list}}
-      {:error, _reason} = error -> error
     end
   end
 
@@ -212,6 +265,18 @@ defmodule Boxic.DMN.Evaluator do
 
   defp evaluate_expression({:unsupported, kind}, _context, _model),
     do: {:error, {:unsupported_expression, kind}}
+
+  # The `in` expression of a boxed filter or iterator must resolve to a collection. Since
+  # DMN 1.6 (10.3.2.9.4) a single non-null value is implicitly converted to a singleton list.
+  defp evaluate_collection(expression, context, model) do
+    with {:ok, source} <- evaluate_expression(expression, context, model) do
+      case source do
+        list when is_list(list) -> {:ok, list}
+        nil -> {:error, {:type_error, :list}}
+        value -> {:ok, [value]}
+      end
+    end
+  end
 
   defp evaluate_boxed_quantifier(kind, source, expression, context, model) do
     initial = if kind == :every, do: true, else: false
@@ -248,8 +313,14 @@ defmodule Boxic.DMN.Evaluator do
       case evaluate_expression(entry.expression, scope, model) do
         {:ok, value} ->
           case entry.variable do
-            %Variable{name: name} when is_binary(name) ->
-              {:cont, {:ok, Map.put(result, name, value), Map.put(scope, name, value)}}
+            %Variable{name: name} = variable when is_binary(name) ->
+              case coerce_result(value, variable.type_ref, model) do
+                {:ok, value} ->
+                  {:cont, {:ok, Map.put(result, name, value), Map.put(scope, name, value)}}
+
+                {:error, _reason} = error ->
+                  {:halt, error}
+              end
 
             nil when index == length(entries) - 1 ->
               {:halt, {:result, value}}
@@ -342,6 +413,9 @@ defmodule Boxic.DMN.Evaluator do
   defp resolve_requirement(_model, requirement, _context, _memo, _visiting),
     do: {:error, {:invalid_information_requirement, requirement}}
 
+  defp fetch_reference(_index, kind, id) when not is_binary(id),
+    do: {:error, {:unresolved_reference, kind, id}}
+
   defp fetch_reference(index, kind, id) do
     case Map.fetch(index, id) do
       {:ok, value} ->
@@ -371,6 +445,18 @@ defmodule Boxic.DMN.Evaluator do
       nil -> {:error, {:missing_input, input.name || input.id}}
     end
   end
+
+  # The language of the definitions selects the FEEL dialect for the whole model; a literal
+  # expression can override it with its own `expressionLanguage`.
+  defp model_context(%Model{definitions: %{expression_language: language}}, context),
+    do: Boxic.FEEL.put_dialect(context, Boxic.FEEL.dialect_for_language(language))
+
+  defp model_context(%Model{}, context), do: context
+
+  defp with_expression_language(context, nil), do: context
+
+  defp with_expression_language(context, language),
+    do: Boxic.FEEL.put_dialect(context, Boxic.FEEL.dialect_for_language(language))
 
   defp coerce_input_context(model, context) do
     Enum.reduce_while(model.input_data, {:ok, context}, fn {_id, input}, {:ok, result} ->
@@ -444,7 +530,7 @@ defmodule Boxic.DMN.Evaluator do
            resolve_requirements(model, bkm, context, %{}, MapSet.new()),
          {:ok, result} <-
            evaluate_expression(bkm.expression, Map.merge(bkm_context, bindings), model) do
-      coerce_type(result, bkm.variable && bkm.variable.type_ref, model)
+      coerce_result(result, bkm.variable && bkm.variable.type_ref, model)
     else
       nil -> {:error, :missing_invocation_function}
       error -> error
@@ -482,7 +568,7 @@ defmodule Boxic.DMN.Evaluator do
              |> Map.merge(Map.new(Enum.zip(names, values))),
              model
            ) do
-      coerce_type(result, bkm.variable && bkm.variable.type_ref, model)
+      coerce_result(result, bkm.variable && bkm.variable.type_ref, model)
     end
   end
 
@@ -529,7 +615,7 @@ defmodule Boxic.DMN.Evaluator do
           values -> Map.new(values)
         end
 
-      coerce_type(result, service.variable && service.variable.type_ref, model)
+      coerce_result(result, service.variable && service.variable.type_ref, model)
     end
   end
 
@@ -578,18 +664,32 @@ defmodule Boxic.DMN.Evaluator do
     end)
   end
 
+  # DMN 1.6 (10.3.2.9.4): when an expression is mandatorily converted to a target type but
+  # cannot be, the result is null. Only a failed type conversion is turned into null here;
+  # other failures, such as a missing context component, are still reported.
+  defp coerce_result(value, type, model) do
+    case coerce_type(value, type, model) do
+      {:error, {:type_error, _type}} -> {:ok, nil}
+      result -> result
+    end
+  end
+
   defp coerce_type(value, nil, _model), do: {:ok, value}
   defp coerce_type(nil, _type, _model), do: {:ok, nil}
 
-  defp coerce_type([value], type, model) when type in ["string", "number", "boolean"],
+  # "from singleton list": a one-element list converts to its element for a non-list target.
+  defp coerce_type([value], type, model) when type in @singleton_unwrap_types,
     do: coerce_type(value, type, model)
 
   defp coerce_type(value, "string", _model) when is_binary(value), do: {:ok, value}
-  defp coerce_type(%Decimal{} = value, "number", _model), do: {:ok, value}
+  # NaN and the infinities are not FEEL numbers: Decimal.parse/1 accepts them, but nothing
+  # can be done with them.
+  defp coerce_type(%Decimal{coef: coef} = value, "number", _model) when is_integer(coef),
+    do: {:ok, value}
 
   defp coerce_type(value, "number", _model) when is_binary(value) do
     case Decimal.parse(value) do
-      {number, ""} -> {:ok, number}
+      {%Decimal{coef: coef} = number, ""} when is_integer(coef) -> {:ok, number}
       _ -> {:error, {:type_error, "number"}}
     end
   end
@@ -607,6 +707,12 @@ defmodule Boxic.DMN.Evaluator do
       {:ok, time} -> {:ok, time}
       :error -> {:error, {:type_error, "time"}}
     end
+  end
+
+  # "from date to date and time": the date at UTC midnight.
+  defp coerce_type(%Date{} = value, type, _model) when type in ["date and time", "dateTime"] do
+    {:ok, midnight} = Boxic.FEEL.Time.new(0, 0, 0, {:offset, 0})
+    {:ok, Boxic.FEEL.DateTime.new(value, midnight)}
   end
 
   defp coerce_type(%Boxic.FEEL.DateTime{} = value, "date and time", _model), do: {:ok, value}
@@ -720,7 +826,30 @@ defmodule Boxic.DMN.Evaluator do
     end)
   end
 
-  defp coerce_item_definition(value, %{components: components} = definition, model)
+  defp coerce_item_definition([single] = value, definition, model) do
+    if unwrap_singleton?(definition, model),
+      do: coerce_item_definition(single, definition, model),
+      else: coerce_item_value(value, definition, model)
+  end
+
+  defp coerce_item_definition(value, definition, model),
+    do: coerce_item_value(value, definition, model)
+
+  # A singleton list converts to its element unless the definition denotes a collection,
+  # an unconstrained value, or a function.
+  defp unwrap_singleton?(%{components: components}, _model) when components != [], do: true
+  defp unwrap_singleton?(%{type_ref: type}, _model) when type in [nil, "Any"], do: false
+  defp unwrap_singleton?(%{type_ref: "function:" <> _output}, _model), do: false
+
+  defp unwrap_singleton?(%{type_ref: type}, model) do
+    case find_item_definition(model, type) do
+      nil -> true
+      %{is_collection: true} -> false
+      definition -> unwrap_singleton?(definition, model)
+    end
+  end
+
+  defp coerce_item_value(value, %{components: components} = definition, model)
        when components != [] do
     if is_map(value) and not is_struct(value) do
       Enum.reduce_while(components, {:ok, value}, fn component, {:ok, result} ->
@@ -742,7 +871,7 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp coerce_item_definition(value, definition, model),
+  defp coerce_item_value(value, definition, model),
     do: coerce_item_base(value, definition.type_ref, model)
 
   defp coerce_item_component(value, %{is_collection: true} = component, model) do

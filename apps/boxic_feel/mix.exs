@@ -1,7 +1,7 @@
 defmodule BoxicFeel.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
   @source_url "https://github.com/koenusz/boxic"
 
   def project do
@@ -34,7 +34,7 @@ defmodule BoxicFeel.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      {:decimal, "~> 3.1"},
+      {:decimal, ">= 3.2.1 and < 4.0.0"},
       {:tz, "~> 0.28.2"},
       {:ex_doc, "~> 0.38", only: :dev, runtime: false}
     ]

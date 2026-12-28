@@ -71,6 +71,27 @@ defmodule Boxic.FEEL.Time do
   end
 
   @doc """
+  Attaches a zone to a floating FEEL time.
+
+  The zone is either an offset (`"Z"`, `"+01:00"`) or an IANA identifier
+  (`"Europe/Paris"`, optionally prefixed with `@`).
+
+      Boxic.FEEL.Time.with_zone(time, "America/Costa_Rica")
+  """
+  @spec with_zone(t(), String.t()) :: {:ok, t()} | :error
+  def with_zone(%__MODULE__{zone: :floating} = time, zone) when is_binary(zone) do
+    zone_text =
+      if zone == "Z" or String.starts_with?(zone, ["+", "-", "@"]), do: zone, else: "@" <> zone
+
+    case parse_zone(zone_text) do
+      {:ok, parsed} when parsed != :floating -> {:ok, %{time | zone: parsed}}
+      _ -> :error
+    end
+  end
+
+  def with_zone(%__MODULE__{}, _zone), do: :error
+
+  @doc """
   Converts an Elixir time into a floating FEEL time.
 
       Boxic.FEEL.Time.from_elixir(~T[12:30:15])
@@ -154,20 +175,24 @@ defmodule Boxic.FEEL.Time do
   """
   @spec add_seconds(t(), integer() | Decimal.t()) :: t()
   def add_seconds(%__MODULE__{} = value, seconds) do
-    day = Decimal.new(86_400)
     total = Decimal.add(local_seconds(value), decimal(seconds))
-    normalized = Decimal.rem(total, day)
 
-    normalized =
-      if Decimal.negative?(normalized), do: Decimal.add(normalized, day), else: normalized
+    # Floor the total to whole seconds, keeping a fraction between 0 and 1.
+    {whole, fraction} =
+      case Boxic.FEEL.Duration.split_seconds(total) do
+        {whole, %Decimal{sign: -1, coef: coef} = fraction} when coef != 0 ->
+          {whole - 1, Decimal.add(fraction, 1)}
 
-    integer_seconds = normalized |> Decimal.round(0, :down) |> Decimal.to_integer()
-    fraction = Decimal.sub(normalized, Decimal.new(integer_seconds))
+        split ->
+          split
+      end
+
+    second_of_day = Integer.mod(whole, 86_400)
 
     %__MODULE__{
-      hour: div(integer_seconds, 3_600),
-      minute: div(rem(integer_seconds, 3_600), 60),
-      second: Decimal.add(Decimal.new(rem(integer_seconds, 60)), fraction),
+      hour: div(second_of_day, 3_600),
+      minute: div(rem(second_of_day, 3_600), 60),
+      second: Decimal.add(Decimal.new(rem(second_of_day, 60)), fraction),
       zone: value.zone
     }
   end

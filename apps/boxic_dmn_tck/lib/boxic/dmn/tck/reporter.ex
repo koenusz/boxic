@@ -106,11 +106,11 @@ defmodule Boxic.DMN.TCK.Reporter do
   defp metadata(opts) do
     %{
       report_schema_version: @schema_version,
-      engine_version: "0.1.0",
-      feel_package_version: "0.1.0",
-      dmn_package_version: "0.1.0",
+      engine_version: Application.spec(:boxic_dmn_tck, :vsn) |> to_string(),
+      feel_package_version: Application.spec(:boxic_feel, :vsn) |> to_string(),
+      dmn_package_version: Application.spec(:boxic_dmn, :vsn) |> to_string(),
       dmn_tck_commit: tck_commit(opts),
-      dmn_specification_version: "1.4",
+      dmn_specification_version: "1.6",
       elixir_version: System.version(),
       otp_version: otp_version(),
       execution_date: DateTime.utc_now() |> DateTime.to_iso8601(),

@@ -1,10 +1,17 @@
 defmodule Boxic.FEEL.Evaluator do
   @moduledoc false
-  alias Boxic.FEEL.{Builtins, Duration, Error, Function, Range, Semantics}
+  alias Boxic.FEEL.{BFEEL, Builtins, Duration, Error, Function, Range, Semantics}
   alias Boxic.FEEL.DateTime, as: FeelDateTime
   alias Boxic.FEEL.Time, as: FeelTime
 
+  @epoch_gregorian_days Date.to_gregorian_days(~D[1970-01-01])
+
   def evaluate_unary_test(test_expression, value, context) do
+    result = run_unary_test(test_expression, value, context)
+    if BFEEL.enabled?(context), do: BFEEL.boolean_result(result), else: result
+  end
+
+  defp run_unary_test(test_expression, value, context) do
     trimmed = String.trim(test_expression)
 
     cond do
@@ -15,7 +22,7 @@ defmodule Boxic.FEEL.Evaluator do
         inner = trimmed |> String.slice(4, String.length(trimmed) - 5)
 
         with {:ok, matches?} <- evaluate_unary_test(inner, value, context),
-             do: {:ok, not matches?}
+             do: {:ok, feel_not(matches?)}
 
       comparator_unary_test?(trimmed) ->
         eval_comparator_unary_test(trimmed, value, context)
@@ -31,9 +38,7 @@ defmodule Boxic.FEEL.Evaluator do
 
       true ->
         with {:ok, expected} <- Boxic.FEEL.evaluate(trimmed, context) do
-          if is_list(expected),
-            do: {:ok, Enum.any?(expected, &Semantics.equal?(value, &1))},
-            else: {:ok, Semantics.equal?(value, expected)}
+          {:ok, membership_result(value, expected)}
         end
     end
   end
@@ -77,6 +82,16 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
+  # DMN 1.6 descendant expression (`e...name`, grammar rule 68): the values of every
+  # entry called `name` in a context and, recursively, in the contexts nested in it.
+  def eval({:descendant, expr, key}, context) do
+    with {:ok, value} <- eval(expr, context) do
+      if is_map(value) and not is_struct(value),
+        do: {:ok, descendant_values(value, key)},
+        else: {:ok, nil}
+    end
+  end
+
   def eval({:filter, source_expr, predicate}, context) do
     with {:ok, source} <- eval(source_expr, context) do
       case source do
@@ -115,7 +130,8 @@ defmodule Boxic.FEEL.Evaluator do
 
   def eval({:in, value_ast, tests_ast}, context) do
     with {:ok, value} <- eval(value_ast, context) do
-      evaluate_in(value, tests_ast, context)
+      result = evaluate_in(value, tests_ast, context)
+      if BFEEL.enabled?(context), do: BFEEL.boolean_result(result), else: result
     end
   end
 
@@ -123,8 +139,8 @@ defmodule Boxic.FEEL.Evaluator do
     with {:ok, value} <- eval(value_ast, context),
          {:ok, lower} <- eval(lower_ast, context),
          {:ok, upper} <- eval(upper_ast, context),
-         {:ok, above} <- eval_binary(:gte, value, lower),
-         {:ok, below} <- eval_binary(:lte, value, upper) do
+         {:ok, above} <- binary_operation(context, :gte, value, lower),
+         {:ok, below} <- binary_operation(context, :lte, value, upper) do
       {:ok, feel_and(above, below)}
     end
   end
@@ -201,16 +217,23 @@ defmodule Boxic.FEEL.Evaluator do
   def eval({:call, callee_ast, args_ast}, context) do
     with {:ok, callee} <- eval(callee_ast, context),
          {:ok, arg_values} <- eval_call_args(args_ast, context, []) do
-      case callee do
-        {:builtin, "range"} -> apply_range_function(arg_values, context)
-        _ -> apply_function(callee, arg_values)
+      call = fn args ->
+        case callee do
+          {:builtin, "range"} -> apply_range_function(args, context)
+          _ -> apply_function(callee, args)
+        end
+      end
+
+      case {callee, BFEEL.enabled?(context)} do
+        {{:builtin, name}, true} -> BFEEL.builtin(name, arg_values, call)
+        _ -> call.(arg_values)
       end
     end
   end
 
   def eval({:unary, :not, expr}, context) do
     with {:ok, value} <- eval(expr, context) do
-      {:ok, feel_not(value)}
+      {:ok, if(BFEEL.enabled?(context), do: BFEEL.negate(value), else: feel_not(value))}
     end
   end
 
@@ -218,7 +241,7 @@ defmodule Boxic.FEEL.Evaluator do
     with {:ok, value} <- eval(expr, context) do
       case value do
         nil -> {:ok, nil}
-        %Decimal{} = decimal -> {:ok, decimal_negate(decimal)}
+        %Decimal{} = decimal -> finite_number(fn -> decimal_negate(decimal) end)
         %Duration{} = duration -> {:ok, Duration.negate(duration)}
         _ -> {:error, error(:type_error, "negation requires a number")}
       end
@@ -228,14 +251,43 @@ defmodule Boxic.FEEL.Evaluator do
   def eval({:binary, op, left, right}, context) do
     with {:ok, left_value} <- eval(left, context),
          {:ok, right_value} <- eval(right, context) do
-      eval_binary(op, left_value, right_value)
+      binary_operation(context, op, left_value, right_value)
     end
+  end
+
+  # Operators are evaluated by FEEL unless the context selects the B-FEEL dialect.
+  defp binary_operation(context, op, left, right) do
+    if BFEEL.enabled?(context),
+      do: BFEEL.binary(op, left, right, &eval_binary/3),
+      else: eval_binary(op, left, right)
   end
 
   defp property_value(%Date{} = value, "year"), do: decimal_new(value.year)
   defp property_value(%Date{} = value, "month"), do: decimal_new(value.month)
   defp property_value(%Date{} = value, "day"), do: decimal_new(value.day)
   defp property_value(%Date{} = value, "weekday"), do: decimal_new(Date.day_of_week(value))
+
+  # DMN 1.6 `value` property (Table 66). A date is equivalent to a date and time at
+  # UTC midnight, so its value is the number of seconds between the epoch and then.
+  defp property_value(%Date{} = value, "value"),
+    do: decimal_new((Date.to_gregorian_days(value) - @epoch_gregorian_days) * 86_400)
+
+  # valuedt is only defined for date-times with a UTC form; a floating (zone-less)
+  # date-time has no position on the timeline, so its value is null.
+  defp property_value(%FeelDateTime{} = value, "value") do
+    case FeelDateTime.instant_seconds(value) do
+      {:ok, seconds} -> Decimal.sub(seconds, decimal_new(@epoch_gregorian_days * 86_400))
+      :error -> nil
+    end
+  end
+
+  defp property_value(%FeelTime{} = value, "value"), do: FeelTime.local_seconds(value)
+
+  defp property_value(%Duration{kind: :year_month, months: months}, "value"),
+    do: decimal_new(months)
+
+  defp property_value(%Duration{kind: :day_time, seconds: seconds}, "value"),
+    do: if(is_integer(seconds), do: decimal_new(seconds), else: seconds)
 
   defp property_value(%FeelDateTime{date: date}, key) when key in ~w(year month day weekday),
     do: property_value(date, key)
@@ -269,8 +321,10 @@ defmodule Boxic.FEEL.Evaluator do
   defp property_value(%Duration{kind: :day_time, seconds: seconds}, "minutes"),
     do: seconds_component(seconds, 60, :remainder)
 
-  defp property_value(%Duration{kind: :day_time, seconds: seconds}, "seconds"),
-    do: Decimal.rem(decimal_value(seconds), Decimal.new(60))
+  defp property_value(%Duration{kind: :day_time, seconds: seconds}, "seconds") do
+    {whole, fraction} = Duration.split_seconds(seconds)
+    decimal_add(decimal_new(rem(whole, 60)), fraction)
+  end
 
   defp property_value(%Duration{}, key) when key in ~w(days hours minutes seconds), do: nil
 
@@ -295,20 +349,30 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp property_value(map, key), do: Map.get(map, key)
 
+  defp descendant_values(context, key) do
+    Enum.flat_map(context, fn {entry_key, entry_value} ->
+      matches = if entry_key == key, do: [entry_value], else: []
+      matches ++ nested_descendant_values(entry_value, key)
+    end)
+  end
+
+  defp nested_descendant_values(value, key) when is_map(value) and not is_struct(value),
+    do: descendant_values(value, key)
+
+  defp nested_descendant_values(values, key) when is_list(values),
+    do: Enum.flat_map(values, &nested_descendant_values(&1, key))
+
+  defp nested_descendant_values(_value, _key), do: []
+
   defp seconds_component(seconds, divisor, :quotient) do
-    seconds |> decimal_value() |> Decimal.div_int(divisor) |> Decimal.round(0, :down)
+    {whole, _fraction} = Duration.split_seconds(seconds)
+    decimal_new(div(whole, divisor))
   end
 
   defp seconds_component(seconds, divisor, :remainder) do
-    seconds
-    |> decimal_value()
-    |> Decimal.div_int(divisor)
-    |> Decimal.round(0, :down)
-    |> Decimal.rem(Decimal.new(if(divisor == 3_600, do: 24, else: 60)))
+    {whole, _fraction} = Duration.split_seconds(seconds)
+    decimal_new(rem(div(whole, divisor), if(divisor == 3_600, do: 24, else: 60)))
   end
-
-  defp decimal_value(%Decimal{} = value), do: value
-  defp decimal_value(value), do: decimal_new(value)
 
   defp eval_call_args([], _context, acc), do: {:ok, Enum.reverse(acc)}
 
@@ -545,7 +609,11 @@ defmodule Boxic.FEEL.Evaluator do
   end
 
   defp apply_function(fun, args) when is_function(fun, length(args)) do
-    {:ok, apply(fun, args)}
+    if Enum.any?(args, &match?({:named_arg, _name, _value}, &1)) do
+      {:error, error(:arity_error, "a host function does not accept named arguments")}
+    else
+      {:ok, apply(fun, args)}
+    end
   end
 
   defp apply_function(_callee, _args),
@@ -636,10 +704,10 @@ defmodule Boxic.FEEL.Evaluator do
   defp eval_binary(:minus, left, right), do: minus(left, right)
 
   defp eval_binary(:mul, %Duration{} = duration, %Decimal{} = factor),
-    do: {:ok, Duration.scale(duration, factor)}
+    do: scale_duration(duration, factor)
 
   defp eval_binary(:mul, %Decimal{} = factor, %Duration{} = duration),
-    do: {:ok, Duration.scale(duration, factor)}
+    do: scale_duration(duration, factor)
 
   defp eval_binary(:mul, left, right), do: decimal_binary(left, right, &decimal_mult/2)
   defp eval_binary(:pow, left, right), do: decimal_power(left, right)
@@ -653,17 +721,20 @@ defmodule Boxic.FEEL.Evaluator do
         {:ok, nil}
 
       {%Decimal{} = l, %Decimal{} = r} ->
-        if decimal_equal?(r, decimal_new("0")) do
-          {:ok, nil}
-        else
-          {:ok, decimal_div(l, r)}
-        end
+        finite_number(fn ->
+          if decimal_equal?(r, decimal_new("0")), do: nil, else: decimal_div(l, r)
+        end)
 
       {%Duration{} = duration, %Decimal{} = divisor} ->
-        if decimal_equal?(divisor, decimal_new("0")) do
-          {:ok, nil}
+        with {:ok, %Decimal{} = reciprocal} <-
+               finite_number(fn ->
+                 if decimal_equal?(divisor, decimal_new("0")),
+                   do: nil,
+                   else: decimal_div(decimal_new("1"), divisor)
+               end) do
+          scale_duration(duration, reciprocal)
         else
-          {:ok, Duration.scale(duration, decimal_div(decimal_new("1"), divisor))}
+          {:ok, nil} -> {:ok, nil}
         end
 
       {%Duration{} = left_duration, %Duration{} = right_duration} ->
@@ -677,47 +748,20 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
+  defp eval_binary(op, nil, _right) when op in [:gt, :gte, :lt, :lte], do: {:ok, nil}
+  defp eval_binary(op, _left, nil) when op in [:gt, :gte, :lt, :lte], do: {:ok, nil}
+
   defp eval_binary(op, left, right) when op in [:gt, :gte, :lt, :lte] do
-    cond do
-      is_nil(left) or is_nil(right) ->
-        {:ok, nil}
-
-      match?(%Decimal{}, left) and match?(%Decimal{}, right) ->
-        {:ok, compare_from_op(op, decimal_compare(left, right))}
-
-      is_struct(left, Date) and is_struct(right, Date) ->
-        {:ok, compare_from_op(op, Date.compare(left, right))}
-
-      is_struct(left, Time) and is_struct(right, Time) ->
-        {:ok, compare_from_op(op, Time.compare(left, right))}
-
-      is_struct(left, DateTime) and is_struct(right, DateTime) ->
-        {:ok, compare_from_op(op, DateTime.compare(left, right))}
-
-      match?(%FeelTime{}, left) and match?(%FeelTime{}, right) ->
-        compare_temporal(op, FeelTime.compare(left, right))
-
-      match?(%FeelDateTime{}, left) and match?(%FeelDateTime{}, right) ->
-        compare_temporal(op, FeelDateTime.compare(left, right))
-
-      match?(%Duration{}, left) and match?(%Duration{}, right) ->
-        compare_temporal(op, Duration.compare(left, right))
-
-      is_binary(left) and is_binary(right) ->
-        {:ok, compare_from_op(op, compare_strings(left, right))}
-
-      is_boolean(left) and is_boolean(right) ->
-        {:ok, compare_from_op(op, compare_booleans(left, right))}
-
-      true ->
-        {:error, error(:type_error, "comparison requires compatible values")}
+    case Semantics.compare(left, right) do
+      :not_comparable -> not_comparable(left, right)
+      comparison -> {:ok, compare_from_op(op, comparison)}
     end
   end
 
-  defp eval_binary(:eq, left, right), do: {:ok, feel_equal(left, right)}
+  defp eval_binary(:eq, left, right), do: {:ok, Semantics.equal(left, right)}
 
   defp eval_binary(:neq, left, right) do
-    case feel_equal(left, right) do
+    case Semantics.equal(left, right) do
       nil -> {:ok, nil}
       equal? -> {:ok, not equal?}
     end
@@ -836,7 +880,7 @@ defmodule Boxic.FEEL.Evaluator do
         {:ok, nil}
 
       {%Decimal{} = l, %Decimal{} = r} ->
-        {:ok, decimal_add(l, r)}
+        finite_number(fn -> decimal_add(l, r) end)
 
       {left, right} when is_binary(left) and is_binary(right) ->
         {:ok, left <> right}
@@ -848,10 +892,10 @@ defmodule Boxic.FEEL.Evaluator do
         {:ok, Duration.add_to_date(date, duration)}
 
       {%DateTime{} = datetime, %Duration{} = duration} ->
-        {:ok, Duration.add_to_datetime(datetime, duration)}
+        shift_datetime(datetime, duration)
 
       {%Duration{} = duration, %DateTime{} = datetime} ->
-        {:ok, Duration.add_to_datetime(datetime, duration)}
+        shift_datetime(datetime, duration)
 
       {%FeelDateTime{} = datetime, %Duration{} = duration} ->
         temporal_arithmetic(FeelDateTime.add_duration(datetime, duration))
@@ -891,7 +935,7 @@ defmodule Boxic.FEEL.Evaluator do
         {:ok, nil}
 
       {%Decimal{} = l, %Decimal{} = r} ->
-        {:ok, decimal_sub(l, r)}
+        finite_number(fn -> decimal_sub(l, r) end)
 
       {%Date{} = left_date, %Date{} = right_date} ->
         {:ok, Duration.from_days(Date.diff(left_date, right_date))}
@@ -925,7 +969,7 @@ defmodule Boxic.FEEL.Evaluator do
         {:ok, Duration.add_to_date(date, Duration.negate(duration))}
 
       {%DateTime{} = datetime, %Duration{} = duration} ->
-        {:ok, Duration.add_to_datetime(datetime, Duration.negate(duration))}
+        shift_datetime(datetime, Duration.negate(duration))
 
       {%FeelDateTime{} = datetime, %Duration{} = duration} ->
         temporal_arithmetic(FeelDateTime.add_duration(datetime, Duration.negate(duration)))
@@ -944,6 +988,22 @@ defmodule Boxic.FEEL.Evaluator do
 
       _ ->
         {:error, error(:type_error, "subtraction requires compatible values")}
+    end
+  end
+
+  # A wall-clock time that does not exist in the zone, or a zone that is not known, has no
+  # shifted value.
+  defp shift_datetime(datetime, duration) do
+    case Duration.add_to_datetime(datetime, duration) do
+      {:ok, shifted} -> {:ok, shifted}
+      :error -> {:ok, nil}
+    end
+  end
+
+  defp scale_duration(duration, factor) do
+    case Duration.scale(duration, factor) do
+      {:ok, scaled} -> {:ok, scaled}
+      :error -> {:ok, nil}
     end
   end
 
@@ -966,22 +1026,19 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
-  defp compare_temporal(_op, :unordered), do: {:ok, nil}
-  defp compare_temporal(op, comparison), do: {:ok, compare_from_op(op, comparison)}
-
-  defp compare_strings(left, right) when left == right, do: :eq
-  defp compare_strings(left, right) when left < right, do: :lt
-  defp compare_strings(_left, _right), do: :gt
-
-  defp compare_booleans(left, right) when left == right, do: :eq
-  defp compare_booleans(false, true), do: :lt
-  defp compare_booleans(true, false), do: :gt
+  # Two values of one kind that have no order, such as durations of different kinds, compare as
+  # null. Values of different kinds do not compare at all.
+  defp not_comparable(left, right) do
+    if Semantics.kind(left) != nil and Semantics.kind(left) == Semantics.kind(right),
+      do: {:ok, nil},
+      else: {:error, error(:type_error, "comparison requires compatible values")}
+  end
 
   defp decimal_binary(left, right, operation) do
     case {left, right} do
       {nil, _} -> {:ok, nil}
       {_, nil} -> {:ok, nil}
-      {%Decimal{} = l, %Decimal{} = r} -> {:ok, operation.(l, r)}
+      {%Decimal{} = l, %Decimal{} = r} -> finite_number(fn -> operation.(l, r) end)
       _ -> {:error, error(:type_error, "arithmetic requires numbers")}
     end
   end
@@ -990,45 +1047,73 @@ defmodule Boxic.FEEL.Evaluator do
   defp decimal_power(_left, nil), do: {:ok, nil}
 
   defp decimal_power(%Decimal{} = base, %Decimal{} = exponent) do
-    case decimal_integer(exponent) do
-      {:ok, integer} when integer < 0 ->
-        powered = decimal_integer_power(base, -integer)
-
-        if decimal_equal?(powered, decimal_new("0")) do
-          {:ok, nil}
-        else
-          {:ok, decimal_div(decimal_new("1"), powered)}
-        end
-
-      {:ok, integer} ->
-        {:ok, decimal_integer_power(base, integer)}
-
-      :error ->
-        {:ok,
-         base
-         |> Decimal.to_float()
-         |> :math.pow(Decimal.to_float(exponent))
-         |> Decimal.from_float()}
-    end
+    finite_number(fn ->
+      case decimal_integer(exponent) do
+        {:ok, integer} when integer < 0 -> reciprocal_power(base, -integer)
+        {:ok, integer} -> decimal_integer_power(base, integer)
+        :error -> decimal_float_power(base, exponent)
+      end
+    end)
   end
 
   defp decimal_power(_left, _right),
     do: {:error, error(:type_error, "exponentiation requires numbers")}
 
-  defp decimal_integer_power(_base, 0), do: decimal_new("1")
+  defp reciprocal_power(base, exponent) do
+    powered = decimal_integer_power(base, exponent)
 
+    if is_nil(powered) or decimal_equal?(powered, decimal_new("0")),
+      do: nil,
+      else: decimal_div(decimal_new("1"), powered)
+  end
+
+  # Repeated squaring. Returns nil as soon as the result overflows, instead of an infinity.
   defp decimal_integer_power(base, exponent) do
     decimal_integer_power(base, exponent, decimal_new("1"))
   end
 
   defp decimal_integer_power(_base, 0, acc), do: acc
 
-  defp decimal_integer_power(base, exponent, acc) when rem(exponent, 2) == 1 do
-    decimal_integer_power(decimal_mult(base, base), div(exponent, 2), decimal_mult(acc, base))
+  defp decimal_integer_power(base, exponent, acc) do
+    acc = if rem(exponent, 2) == 1, do: decimal_mult(acc, base), else: acc
+    remaining = div(exponent, 2)
+
+    cond do
+      not finite?(acc) ->
+        nil
+
+      remaining == 0 ->
+        acc
+
+      true ->
+        squared = decimal_mult(base, base)
+        if finite?(squared), do: decimal_integer_power(squared, remaining, acc)
+    end
   end
 
-  defp decimal_integer_power(base, exponent, acc) do
-    decimal_integer_power(decimal_mult(base, base), div(exponent, 2), acc)
+  # A power with a fractional exponent is computed with floating-point numbers, so it is
+  # null where they cannot represent the base, the exponent, or the result, and where the
+  # result is not a real number: a negative base, or zero to a negative power.
+  defp decimal_float_power(base, exponent) do
+    with {:ok, float_base} <- decimal_to_float(base),
+         {:ok, float_exponent} <- decimal_to_float(exponent),
+         {:ok, result} <- float_pow(float_base, float_exponent) do
+      Decimal.from_float(result)
+    else
+      :error -> nil
+    end
+  end
+
+  defp decimal_to_float(value) do
+    {:ok, Decimal.to_float(value)}
+  rescue
+    _ in [Decimal.Error, ArgumentError] -> :error
+  end
+
+  defp float_pow(base, exponent) do
+    {:ok, :math.pow(base, exponent)}
+  rescue
+    ArithmeticError -> :error
   end
 
   defp decimal_integer(value) do
@@ -1036,96 +1121,6 @@ defmodule Boxic.FEEL.Evaluator do
     if decimal_equal?(value, decimal_new(integer)), do: {:ok, integer}, else: :error
   rescue
     _ -> :error
-  end
-
-  defp feel_equal(nil, nil), do: true
-  defp feel_equal(nil, _right), do: false
-  defp feel_equal(_left, nil), do: false
-  defp feel_equal(%Decimal{} = left, %Decimal{} = right), do: decimal_equal?(left, right)
-  defp feel_equal(left, right) when is_integer(left) and is_integer(right), do: left == right
-
-  defp feel_equal(%Decimal{} = left, right) when is_integer(right),
-    do: decimal_equal?(left, decimal_new(right))
-
-  defp feel_equal(left, %Decimal{} = right) when is_integer(left),
-    do: decimal_equal?(decimal_new(left), right)
-
-  defp feel_equal(left, right) when is_boolean(left) and is_boolean(right), do: left == right
-  defp feel_equal(left, right) when is_binary(left) and is_binary(right), do: left == right
-  defp feel_equal(%Date{} = left, %Date{} = right), do: Date.compare(left, right) == :eq
-  defp feel_equal(%Time{} = left, %Time{} = right), do: Time.compare(left, right) == :eq
-
-  defp feel_equal(%DateTime{} = left, %DateTime{} = right),
-    do: DateTime.compare(left, right) == :eq
-
-  defp feel_equal(%FeelTime{} = left, %FeelTime{} = right),
-    do:
-      left.zone == right.zone and left.hour == right.hour and left.minute == right.minute and
-        Decimal.equal?(
-          Decimal.round(left.second, 0, :down),
-          Decimal.round(right.second, 0, :down)
-        )
-
-  defp feel_equal(%FeelDateTime{} = left, %FeelDateTime{} = right),
-    do:
-      if(left.time.zone == right.time.zone,
-        do:
-          Date.compare(left.date, right.date) == :eq and
-            feel_equal(left.time, right.time) == true,
-        else: FeelDateTime.compare(left, right) == :eq
-      )
-
-  defp feel_equal(%Duration{} = left, %Duration{} = right),
-    do:
-      if(left.kind == right.kind,
-        do: left.months == right.months and feel_equal(left.seconds, right.seconds) == true,
-        else: nil
-      )
-
-  defp feel_equal(%Range{} = left, %Range{} = right) do
-    left.start_inclusive == right.start_inclusive and
-      left.end_inclusive == right.end_inclusive and
-      feel_equal(left.start, right.start) == true and
-      feel_equal(left.end, right.end) == true
-  end
-
-  defp feel_equal(
-         {:unary_test_value, left_operator, left_operand},
-         {:unary_test_value, right_operator, right_operand}
-       ) do
-    left_operator == right_operator and feel_equal(left_operand, right_operand) == true
-  end
-
-  defp feel_equal({:unary_test_value, _operator, _operand}, %Range{}), do: false
-  defp feel_equal(%Range{}, {:unary_test_value, _operator, _operand}), do: false
-
-  defp feel_equal(left, right) when is_list(left) and is_list(right) do
-    if length(left) == length(right) do
-      left |> Enum.zip(right) |> Enum.map(fn {l, r} -> feel_equal(l, r) end) |> equality_all()
-    else
-      false
-    end
-  end
-
-  defp feel_equal(left, right)
-       when is_map(left) and is_map(right) and not is_struct(left) and not is_struct(right) do
-    if Map.keys(left) |> Enum.sort() == Map.keys(right) |> Enum.sort() do
-      left
-      |> Enum.map(fn {key, value} -> feel_equal(value, Map.fetch!(right, key)) end)
-      |> equality_all()
-    else
-      false
-    end
-  end
-
-  defp feel_equal(_left, _right), do: nil
-
-  defp equality_all(results) do
-    cond do
-      Enum.any?(results, &(&1 == false)) -> false
-      Enum.any?(results, &is_nil/1) -> nil
-      true -> true
-    end
   end
 
   defp comparator_unary_test?(expression) do
@@ -1141,77 +1136,30 @@ defmodule Boxic.FEEL.Evaluator do
       Regex.named_captures(~r/^(?<op><=|>=|<|>|!=|=)\s*(?<rhs>.+)$/, expression)
 
     with {:ok, rhs_value} <- Boxic.FEEL.evaluate(rhs, context) do
-      case compare_for_unary_test(op, value, rhs_value) do
-        {:ok, result} -> {:ok, result}
-        {:error, %Error{} = e} -> {:error, e}
-      end
+      compare_for_unary_test(op, value, rhs_value)
     end
   end
 
-  defp compare_for_unary_test(_op, nil, _rhs), do: {:ok, false}
-  defp compare_for_unary_test(_op, _lhs, nil), do: {:ok, false}
-
-  defp compare_for_unary_test(op, %Decimal{} = lhs, %Decimal{} = rhs) do
-    cmp = decimal_compare(lhs, rhs)
-
-    result =
-      case op do
-        ">" -> cmp == :gt
-        ">=" -> cmp in [:gt, :eq]
-        "<" -> cmp == :lt
-        "<=" -> cmp in [:lt, :eq]
-        "=" -> cmp == :eq
-        "!=" -> cmp != :eq
-      end
-
-    {:ok, result}
+  # A unary test `op x` on an input `v` means `v op x` (Table 55), so it has the result of the
+  # operator: `=` and `!=` are the equality of FEEL, where null is equal to null only
+  # (Table 49, clause 49.a). An order involving a null is null, and so is the order of values
+  # that have none, such as a number and a string.
+  defp compare_for_unary_test(op, lhs, rhs) when op in ["=", "!="] do
+    case Semantics.equal(lhs, rhs) do
+      nil -> {:ok, nil}
+      equal? -> {:ok, if(op == "=", do: equal?, else: not equal?)}
+    end
   end
 
-  defp compare_for_unary_test(op, %Date{} = lhs, %Date{} = rhs)
-       when op in [">", ">=", "<", "<=", "=", "!="] do
-    unary_compare_result(op, Date.compare(lhs, rhs))
-  end
+  defp compare_for_unary_test(_op, nil, _rhs), do: {:ok, nil}
+  defp compare_for_unary_test(_op, _lhs, nil), do: {:ok, nil}
 
-  defp compare_for_unary_test(op, %Time{} = lhs, %Time{} = rhs)
-       when op in [">", ">=", "<", "<=", "=", "!="] do
-    unary_compare_result(op, Time.compare(lhs, rhs))
-  end
-
-  defp compare_for_unary_test(op, %DateTime{} = lhs, %DateTime{} = rhs)
-       when op in [">", ">=", "<", "<=", "=", "!="] do
-    unary_compare_result(op, DateTime.compare(lhs, rhs))
-  end
-
-  defp compare_for_unary_test(op, %FeelTime{} = lhs, %FeelTime{} = rhs)
-       when op in [">", ">=", "<", "<=", "=", "!="] do
-    unary_compare_result(op, FeelTime.compare(lhs, rhs))
-  end
-
-  defp compare_for_unary_test(op, %FeelDateTime{} = lhs, %FeelDateTime{} = rhs)
-       when op in [">", ">=", "<", "<=", "=", "!="] do
-    unary_compare_result(op, FeelDateTime.compare(lhs, rhs))
-  end
-
-  defp compare_for_unary_test(op, %Duration{} = lhs, %Duration{} = rhs)
-       when op in [">", ">=", "<", "<=", "=", "!="] do
-    case Duration.compare(lhs, rhs) do
-      :unordered -> {:ok, nil}
+  defp compare_for_unary_test(op, lhs, rhs) do
+    case Semantics.compare(lhs, rhs) do
+      :not_comparable -> {:ok, nil}
       comparison -> unary_compare_result(op, comparison)
     end
   end
-
-  defp compare_for_unary_test(op, lhs, rhs)
-       when is_binary(lhs) and is_binary(rhs) and op in [">", ">=", "<", "<=", "=", "!="] do
-    unary_compare_result(op, compare_strings(lhs, rhs))
-  end
-
-  defp compare_for_unary_test(op, lhs, rhs) when op in ["=", "!="] do
-    eq = Semantics.equal?(lhs, rhs)
-    {:ok, if(op == "=", do: eq, else: not eq)}
-  end
-
-  defp compare_for_unary_test(_op, _lhs, _rhs),
-    do: {:error, error(:type_error, "unary test comparison requires compatible values")}
 
   defp unary_compare_result(op, cmp) do
     result =
@@ -1220,8 +1168,6 @@ defmodule Boxic.FEEL.Evaluator do
         ">=" -> cmp in [:gt, :eq]
         "<" -> cmp == :lt
         "<=" -> cmp in [:lt, :eq]
-        "=" -> cmp == :eq
-        "!=" -> cmp != :eq
       end
 
     {:ok, result}
@@ -1231,10 +1177,10 @@ defmodule Boxic.FEEL.Evaluator do
   defp range_contains?(%Range{start: nil}, _value), do: nil
   defp range_contains?(%Range{end: nil}, _value), do: nil
 
+  # A value that cannot be compared with the bounds is neither in the range nor out of it,
+  # so the two bound tests combine with FEEL's three-valued `and`.
   defp range_contains?(%Range{} = range, value) do
-    lower_ok = range_lower_ok?(range, value)
-    upper_ok = range_upper_ok?(range, value)
-    lower_ok and upper_ok
+    feel_and(range_lower_ok?(range, value), range_upper_ok?(range, value))
   end
 
   defp evaluate_in(value, {:unary_test, operator, operand_ast}, context) do
@@ -1274,7 +1220,10 @@ defmodule Boxic.FEEL.Evaluator do
   defp membership_result(value, test), do: membership_candidate(value, test)
 
   defp membership_candidate(value, %Range{} = range), do: range_contains?(range, value)
-  defp membership_candidate(value, test), do: feel_equal(value, test)
+  defp membership_candidate(value, test), do: Semantics.equal(value, test)
+
+  # A value is in no test of an empty list of tests (Table 49: an empty `or` is false).
+  defp equality_any([]), do: false
 
   defp equality_any(results) do
     cond do
@@ -1292,45 +1241,21 @@ defmodule Boxic.FEEL.Evaluator do
   defp unary_operator(:gte), do: ">="
 
   defp range_lower_ok?(%Range{start: start, start_inclusive: inclusive}, value) do
-    case compare_for_bounds(value, start) do
+    case Semantics.compare(value, start) do
       :gt -> true
       :eq -> inclusive
+      :not_comparable -> nil
       _ -> false
     end
   end
 
   defp range_upper_ok?(%Range{end: finish, end_inclusive: inclusive}, value) do
-    case compare_for_bounds(value, finish) do
+    case Semantics.compare(value, finish) do
       :lt -> true
       :eq -> inclusive
+      :not_comparable -> nil
       _ -> false
     end
-  end
-
-  defp compare_for_bounds(%Decimal{} = left, %Decimal{} = right), do: decimal_compare(left, right)
-  defp compare_for_bounds(%Date{} = left, %Date{} = right), do: Date.compare(left, right)
-  defp compare_for_bounds(%Time{} = left, %Time{} = right), do: Time.compare(left, right)
-
-  defp compare_for_bounds(%DateTime{} = left, %DateTime{} = right),
-    do: DateTime.compare(left, right)
-
-  defp compare_for_bounds(%FeelTime{} = left, %FeelTime{} = right),
-    do: FeelTime.compare(left, right)
-
-  defp compare_for_bounds(%FeelDateTime{} = left, %FeelDateTime{} = right),
-    do: FeelDateTime.compare(left, right)
-
-  defp compare_for_bounds(%Duration{} = left, %Duration{} = right),
-    do: Duration.compare(left, right)
-
-  defp compare_for_bounds(left, right) do
-    cond do
-      left == right -> :eq
-      left < right -> :lt
-      true -> :gt
-    end
-  rescue
-    _ -> :not_comparable
   end
 
   defp feel_not(nil), do: nil
@@ -1354,6 +1279,19 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp error(code, message), do: %Error{code: code, message: message}
 
+  # FEEL numbers are finite. Decimal reports an overflow as an infinity, and an operation on
+  # one as an exception, so a result that is not a finite number is null.
+  defp finite_number(operation) do
+    case operation.() do
+      %Decimal{} = number -> if finite?(number), do: {:ok, number}, else: {:ok, nil}
+      _no_number -> {:ok, nil}
+    end
+  rescue
+    Decimal.Error -> {:ok, nil}
+  end
+
+  defp finite?(%Decimal{coef: coef}), do: is_integer(coef)
+
   defp decimal_new(value), do: apply(Decimal, :new, [value])
   defp decimal_add(left, right), do: apply(Decimal, :add, [left, right])
   defp decimal_sub(left, right), do: apply(Decimal, :sub, [left, right])
@@ -1361,5 +1299,4 @@ defmodule Boxic.FEEL.Evaluator do
   defp decimal_div(left, right), do: apply(Decimal, :div, [left, right])
   defp decimal_negate(value), do: apply(Decimal, :negate, [value])
   defp decimal_equal?(left, right), do: apply(Decimal, :equal?, [left, right])
-  defp decimal_compare(left, right), do: apply(Decimal, :compare, [left, right])
 end
