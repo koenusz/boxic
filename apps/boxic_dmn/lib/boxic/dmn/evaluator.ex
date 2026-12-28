@@ -90,42 +90,36 @@ defmodule Boxic.DMN.Evaluator do
 
   @spec evaluate_bkm(Model.t(), String.t(), map() | list()) ::
           {:ok, term()} | {:error, evaluation_error()}
-  def evaluate_bkm(%Model{} = model, bkm_name, arguments)
-      when is_binary(bkm_name) and (is_map(arguments) or is_list(arguments)) do
-    with {:ok, bkm} <- find_bkm(model, bkm_name) do
-      args =
-        if is_map(arguments),
-          do: Enum.map(arguments, fn {name, value} -> {:named_arg, name, value} end),
-          else: arguments
-
+  def evaluate_bkm(%Model{} = model, bkm_name, arguments) when is_binary(bkm_name) do
+    with {:ok, args} <- invocation_arguments(arguments),
+         {:ok, bkm} <- find_bkm(model, bkm_name) do
       invoke_bkm_from_feel(model, bkm, model_context(model, %{}), args)
     end
   end
 
+  def evaluate_bkm(%Model{}, name, _arguments), do: {:error, {:invalid_bkm_name, name}}
+  def evaluate_bkm(model, _name, _arguments), do: {:error, {:invalid_model, model}}
+
   @spec evaluate_service(Model.t(), String.t(), map() | list()) ::
           {:ok, term()} | {:error, evaluation_error()}
-  def evaluate_service(%Model{} = model, service_name, arguments)
-      when is_binary(service_name) and (is_map(arguments) or is_list(arguments)) do
-    if is_list(arguments) and List.improper?(arguments) do
-      {:error, {:invalid_arguments, arguments}}
-    else
-      with {:ok, service} <- find_service(model, service_name) do
-        args =
-          if is_map(arguments),
-            do: Enum.map(arguments, fn {name, value} -> {:named_arg, name, value} end),
-            else: arguments
-
-        invoke_decision_service(model, service, model_context(model, %{}), args)
-      end
+  def evaluate_service(%Model{} = model, service_name, arguments) when is_binary(service_name) do
+    with {:ok, args} <- invocation_arguments(arguments),
+         {:ok, service} <- find_service(model, service_name) do
+      invoke_decision_service(model, service, model_context(model, %{}), args)
     end
   end
 
-  def evaluate_service(model, service_name, arguments) do
-    cond do
-      not match?(%Model{}, model) -> {:error, {:invalid_model, model}}
-      not is_binary(service_name) -> {:error, {:invalid_service_name, service_name}}
-      true -> {:error, {:invalid_arguments, arguments}}
-    end
+  def evaluate_service(%Model{}, name, _arguments), do: {:error, {:invalid_service_name, name}}
+  def evaluate_service(model, _name, _arguments), do: {:error, {:invalid_model, model}}
+
+  defp invocation_arguments(arguments) when is_non_struct_map(arguments) do
+    {:ok, Enum.map(arguments, fn {name, value} -> {:named_arg, name, value} end)}
+  end
+
+  defp invocation_arguments(arguments) do
+    if is_list(arguments) and not List.improper?(arguments),
+      do: {:ok, arguments},
+      else: {:error, {:invalid_arguments, arguments}}
   end
 
   defp evaluate_decision(model, decision, context, memo, visiting) do

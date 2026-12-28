@@ -188,6 +188,17 @@ defmodule Boxic.DMN16Test do
     end
   end
 
+  test "public invocations reject malformed arguments before looking up a callable" do
+    model = load!(literal_decision("1"))
+    assert {:error, {:invalid_model, nil}} = Boxic.DMN.evaluate_bkm(nil, "B", [])
+    assert {:error, {:invalid_bkm_name, nil}} = Boxic.DMN.evaluate_bkm(model, nil, [])
+
+    for args <- [nil, [1 | 2], ~D[2026-01-01]] do
+      assert {:error, {:invalid_arguments, ^args}} = Boxic.DMN.evaluate_bkm(model, "B", args)
+      assert {:error, {:invalid_arguments, ^args}} = Boxic.DMN.evaluate_service(model, "S", args)
+    end
+  end
+
   describe "B-FEEL" do
     defp b_feel_model(body), do: load!(body, ~s( expressionLanguage="#{@b_feel_16}"))
 
