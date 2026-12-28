@@ -267,7 +267,7 @@ defmodule Boxic.FEEL.Evaluator do
     do: decimal_new(months)
 
   defp property_value(%Duration{kind: :day_time, seconds: seconds}, "value"),
-    do: decimal_value(seconds)
+    do: if(is_integer(seconds), do: decimal_new(seconds), else: seconds)
 
   defp property_value(%FeelDateTime{date: date}, key) when key in ~w(year month day weekday),
     do: property_value(date, key)
