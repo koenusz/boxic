@@ -1,6 +1,22 @@
 defmodule Boxic.FEELBFEELTest do
   use ExUnit.Case, async: true
 
+  test "unary tests validate UTF-8 before either dialect evaluates the expression" do
+    for dialect <- [:feel, :b_feel] do
+      assert {:error, %Boxic.FEEL.Error{code: :invalid_syntax}} =
+               Boxic.FEEL.evaluate_unary_test(<<255>>, nil, %{}, dialect: dialect)
+    end
+  end
+
+  test "B-FEEL defaults stay local to each evaluation" do
+    for expression <- ["sum([])", "null in [1..5]", ~S|"a" = 1|, "(function() null in [1..5])()"] do
+      assert {:ok, nil} = feel(expression)
+      expected = if expression == "sum([])", do: Decimal.new(0), else: false
+      assert {:ok, ^expected} = b_feel(expression)
+      assert {:ok, nil} = feel(expression)
+    end
+  end
+
   # The examples of DMN 1.6 clause 11.
 
   defp feel(expression), do: Boxic.FEEL.evaluate(expression)

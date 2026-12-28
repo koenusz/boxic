@@ -2,6 +2,7 @@ defmodule Boxic.DMN.DecisionTable do
   @moduledoc false
   alias Boxic.DMN.{FEEL, Validator}
   alias Boxic.DMN.Model.DecisionTable
+  alias Boxic.FEEL.Semantics
 
   def evaluate(%DecisionTable{} = table, context) do
     with :ok <- check_texts(table),
@@ -43,7 +44,7 @@ defmodule Boxic.DMN.DecisionTable do
     do: {:ok, result}
 
   defp reduce_hit_policy(%DecisionTable{hit_policy: "ANY"}, rules, [result | rest], _context) do
-    if Enum.all?(rest, &(&1 == result)),
+    if Enum.all?(rest, &(Semantics.equal(&1, result) == true)),
       do: {:ok, result},
       else: {:error, {:any_hit_policy_violation, Enum.map(rules, & &1.id)}}
   end
@@ -113,10 +114,11 @@ defmodule Boxic.DMN.DecisionTable do
     end
   end
 
-  defp order_by_priority(%DecisionTable{outputs: [priority_output | _]}, results, context) do
+  defp order_by_priority(%DecisionTable{outputs: [priority_output | others]}, results, context) do
     with values when is_binary(values) <- priority_output.allowed_values,
          {:ok, priorities} <- evaluate_priority_values(values, context),
-         ranked <- Enum.map(results, &rank_result(&1, priority_output, priorities)),
+         key = if(others != [], do: priority_output.name || priority_output.label),
+         ranked <- Enum.map(results, &rank_result(&1, key, priorities)),
          true <- Enum.all?(ranked, &match?({rank, _} when is_integer(rank), &1)) do
       {:ok, ranked |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(&elem(&1, 1))}
     else
@@ -136,13 +138,9 @@ defmodule Boxic.DMN.DecisionTable do
     end
   end
 
-  defp rank_result(result, output, priorities) do
-    value =
-      if is_map(result),
-        do: Map.get(result, output.name || output.label),
-        else: result
-
-    {Enum.find_index(priorities, &(&1 == value)), result}
+  defp rank_result(result, key, priorities) do
+    value = if is_nil(key), do: result, else: Map.fetch!(result, key)
+    {Enum.find_index(priorities, &(Semantics.equal(&1, value) == true)), result}
   end
 
   defp evaluate_table_inputs(inputs, context) do
