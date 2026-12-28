@@ -1,15 +1,15 @@
 {
   "metadata": {
     "profile": "implemented",
-    "elixir_version": "1.20.4",
+    "elixir_version": "1.20.0",
     "otp_version": "29",
     "suite": "dmn",
-    "dmn_package_version": "0.1.0",
-    "dmn_specification_version": "1.4",
+    "dmn_package_version": "0.2.0",
+    "dmn_specification_version": "1.6",
     "dmn_tck_commit": "0456e1a2fa5b9c2382cc7380cc6b95f0031e4793",
-    "engine_version": "0.1.0",
-    "execution_date": "2026-10-11T10:21:09.564684Z",
-    "feel_package_version": "0.1.0",
+    "engine_version": "0.2.0",
+    "execution_date": "2026-12-28T16:10:07.985381Z",
+    "feel_package_version": "0.2.0",
     "report_schema_version": "1.0"
   },
   "summary": {

@@ -1,15 +1,15 @@
 {
   "metadata": {
     "profile": "implemented",
-    "elixir_version": "1.20.4",
+    "elixir_version": "1.20.0",
     "otp_version": "29",
     "suite": "feel",
-    "dmn_package_version": "0.1.0",
-    "dmn_specification_version": "1.4",
+    "dmn_package_version": "0.2.0",
+    "dmn_specification_version": "1.6",
     "dmn_tck_commit": "0456e1a2fa5b9c2382cc7380cc6b95f0031e4793",
-    "engine_version": "0.1.0",
-    "execution_date": "2026-10-11T10:14:13.622407Z",
-    "feel_package_version": "0.1.0",
+    "engine_version": "0.2.0",
+    "execution_date": "2026-12-28T16:09:51.290085Z",
+    "feel_package_version": "0.2.0",
     "report_schema_version": "1.0"
   },
   "summary": {
@@ -3668,11 +3668,7 @@
       "expected_error": true
     },
     {
-      "error": {
-        "code": "evaluation_error",
-        "message": "stddev expects at least two numbers",
-        "type": "feel_error"
-      },
+      "error": null,
       "id": "003_a",
       "status": "passed",
       "group": "0063-feel-stddev-function",
@@ -3716,11 +3712,7 @@
       "expected_error": true
     },
     {
-      "error": {
-        "code": "evaluation_error",
-        "message": "stddev expects at least two numbers",
-        "type": "feel_error"
-      },
+      "error": null,
       "id": "007",
       "status": "passed",
       "group": "0063-feel-stddev-function",
@@ -3732,11 +3724,7 @@
       "expected_error": true
     },
     {
-      "error": {
-        "code": "evaluation_error",
-        "message": "stddev expects at least two numbers",
-        "type": "feel_error"
-      },
+      "error": null,
       "id": "008",
       "status": "passed",
       "group": "0063-feel-stddev-function",
@@ -3748,11 +3736,7 @@
       "expected_error": true
     },
     {
-      "error": {
-        "code": "evaluation_error",
-        "message": "stddev expects at least two numbers",
-        "type": "feel_error"
-      },
+      "error": null,
       "id": "008_a",
       "status": "passed",
       "group": "0063-feel-stddev-function",
@@ -3800,11 +3784,7 @@
       "expected_error": false
     },
     {
-      "error": {
-        "code": "evaluation_error",
-        "message": "stddev expects at least two numbers",
-        "type": "feel_error"
-      },
+      "error": null,
       "id": "012",
       "status": "passed",
       "group": "0063-feel-stddev-function",
@@ -25886,7 +25866,7 @@
     {
       "error": {
         "code": "evaluation_error",
-        "message": "built-in invocation failed",
+        "message": "invalid date_time literal",
         "type": "feel_error"
       },
       "id": "062_528aa370a3",
@@ -25902,7 +25882,7 @@
     {
       "error": {
         "code": "evaluation_error",
-        "message": "built-in invocation failed",
+        "message": "invalid date_time literal",
         "type": "feel_error"
       },
       "id": "063_2c94303011",
@@ -25918,7 +25898,7 @@
     {
       "error": {
         "code": "evaluation_error",
-        "message": "built-in invocation failed",
+        "message": "invalid date_time literal",
         "type": "feel_error"
       },
       "id": "064_926a372666",
