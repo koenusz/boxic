@@ -94,6 +94,9 @@ defmodule Boxic.FEEL.Builtins do
     range
   )
 
+  @range_relations ~w(before after meets met_by overlaps_before overlaps_after finishes
+                      finished_by includes during starts started_by coincides overlaps)
+
   @spec resolve(String.t()) :: {:ok, {:builtin, String.t()}} | {:ok, nil}
   def resolve(name) when is_binary(name) do
     if name in @builtins do
@@ -121,10 +124,19 @@ defmodule Boxic.FEEL.Builtins do
         result ->
           result
       end
+      |> null_if_not_finite()
     end
   rescue
     _ -> {:error, err(:evaluation_error, "built-in invocation failed")}
   end
+
+  # FEEL numbers are finite. Decimal reports an overflow, such as in sum([9e6144, 9e6144]),
+  # as an infinity, which is null.
+  defp null_if_not_finite({:ok, %Decimal{coef: coef}}) when not is_integer(coef), do: {:ok, nil}
+  defp null_if_not_finite(result), do: result
+
+  defp finite_number(%Decimal{coef: coef} = number) when is_integer(coef), do: number
+  defp finite_number(%Decimal{}), do: nil
 
   defp invoke_normalized(name, args) do
     case {name, args} do
@@ -269,22 +281,10 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, Date.utc_today()}
 
       {relation, [left, right]}
-      when relation in [
-             "before",
-             "after",
-             "meets",
-             "met_by",
-             "overlaps_before",
-             "overlaps_after",
-             "finishes",
-             "finished_by",
-             "includes",
-             "during",
-             "starts",
-             "started_by",
-             "coincides",
-             "overlaps"
-           ] ->
+      when relation in @range_relations and (is_nil(left) or is_nil(right)) ->
+        {:ok, nil}
+
+      {relation, [left, right]} when relation in @range_relations ->
         interval_relation(relation, left, right)
 
       {"count", [list]} when is_list(list) ->
@@ -308,13 +308,19 @@ defmodule Boxic.FEEL.Builtins do
       {"sum", [list]} when is_list(list) ->
         sum_list(list)
 
+      {"sum", values} when values != [] ->
+        sum_list(values)
+
       {"min", [list]} when is_list(list) ->
         min_list(list)
+
+      {"min", values} when values != [] ->
+        min_list(values)
 
       {"max", [list]} when is_list(list) ->
         max_list(list)
 
-      {"max", values} when length(values) > 1 ->
+      {"max", values} when values != [] ->
         max_list(values)
 
       {"mean", [list]} when is_list(list) ->
@@ -492,10 +498,10 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, stringify_value(value)}
 
       {"number", [value]} when is_binary(value) ->
-        {:ok, Decimal.new(value)}
+        {:ok, value |> Decimal.new() |> finite_number()}
 
       {"number", [%Decimal{} = value]} ->
-        {:ok, value}
+        {:ok, finite_number(value)}
 
       {"number", [value, grouping_separator, decimal_separator]} when is_binary(value) ->
         parse_number(value, grouping_separator, decimal_separator)
@@ -914,8 +920,8 @@ defmodule Boxic.FEEL.Builtins do
     end
   end
 
-  defp stddev(values) when length(values) < 2,
-    do: {:error, err(:evaluation_error, "stddev expects at least two numbers")}
+  # The standard deviation of fewer than two numbers is null.
+  defp stddev(values) when length(values) < 2, do: {:ok, nil}
 
   defp stddev(values) do
     with :ok <- validate_numeric_values(values) do
@@ -954,7 +960,7 @@ defmodule Boxic.FEEL.Builtins do
       normalized = replace_decimal_separator(without_grouping, decimal_separator)
 
       case Decimal.parse(normalized) do
-        {number, ""} -> {:ok, number}
+        {number, ""} -> {:ok, finite_number(number)}
         _ -> {:error, err(:evaluation_error, "invalid number literal")}
       end
     else
@@ -994,6 +1000,8 @@ defmodule Boxic.FEEL.Builtins do
     _ -> :error
   end
 
+  defp sum_list([]), do: {:ok, nil}
+
   defp sum_list(values) do
     case Enum.all?(values, &match?(%Decimal{}, &1)) do
       true -> {:ok, Enum.reduce(values, Decimal.new("0"), &Decimal.add/2)}
@@ -1019,8 +1027,10 @@ defmodule Boxic.FEEL.Builtins do
     end
   end
 
+  defp mean_list([]), do: {:ok, nil}
+
   defp mean_list(values) do
-    if values != [] and Enum.all?(values, &match?(%Decimal{}, &1)) do
+    if Enum.all?(values, &match?(%Decimal{}, &1)) do
       {:ok,
        values
        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)

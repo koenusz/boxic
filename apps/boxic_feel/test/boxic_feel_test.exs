@@ -257,6 +257,162 @@ defmodule Boxic.FEELTest do
     assert {:ok, "true"} = Boxic.FEEL.evaluate("string(true)")
   end
 
+  describe "unary tests on a null value" do
+    test "are null rather than raising, also when negated" do
+      assert {:ok, nil} = Boxic.FEEL.evaluate_unary_test("[1..100]", nil)
+      assert {:ok, nil} = Boxic.FEEL.evaluate_unary_test("not([1..100])", nil)
+    end
+
+    test "still decide values that can be tested" do
+      assert {:ok, true} = Boxic.FEEL.evaluate_unary_test("[1..100]", Decimal.new(5))
+      assert {:ok, false} = Boxic.FEEL.evaluate_unary_test("not([1..100])", Decimal.new(5))
+      assert {:ok, true} = Boxic.FEEL.evaluate_unary_test("not([1..100])", Decimal.new(500))
+    end
+  end
+
+  describe "range tests on values that cannot be compared with the bounds" do
+    test "are null, not decided by Erlang's term order" do
+      for expression <- [
+            ~S|"a" in [1..100]|,
+            ~S|1 in ["a".."z"]|,
+            ~S|date("2021-01-01") in [1..5]|,
+            ~S|true in [1..5]|,
+            "[1] in [1..5]"
+          ] do
+        assert {:ok, nil} == Boxic.FEEL.evaluate(expression), expression
+      end
+    end
+
+    test "are null as unary tests too, also when negated" do
+      assert {:ok, nil} = Boxic.FEEL.evaluate_unary_test("[1..100]", "a")
+      assert {:ok, nil} = Boxic.FEEL.evaluate_unary_test("not([1..100])", "a")
+    end
+
+    test "do not affect values that can be compared" do
+      assert {:ok, true} = Boxic.FEEL.evaluate("5 in [1..10]")
+      assert {:ok, false} = Boxic.FEEL.evaluate("50 in [1..10]")
+      assert {:ok, false} = Boxic.FEEL.evaluate("10 in [1..10)")
+      assert {:ok, true} = Boxic.FEEL.evaluate(~S|"m" in ["a".."z"]|)
+      assert {:ok, false} = Boxic.FEEL.evaluate(~S|"zz" in ["a".."z"]|)
+
+      assert {:ok, true} =
+               Boxic.FEEL.evaluate(
+                 ~S|date("2021-06-01") in [date("2021-01-01")..date("2021-12-31")]|
+               )
+
+      assert {:ok, nil} == Boxic.FEEL.evaluate("null in [1..10]")
+    end
+  end
+
+  describe "numeric literals beyond the supported range" do
+    # Decimal rejects literals with more than 34 significant digits or a decimal exponent
+    # beyond +-6144. Those must surface as syntax errors, never as raised exceptions.
+    for {name, literal} <- [
+          {"a negative exponent below the limit", "1e-6176"},
+          {"a positive exponent above the limit", "1e6145"},
+          {"an integer with too many digits", String.duplicate("9", 35)},
+          {"a decimal with too many digits", "0." <> String.duplicate("1", 40)},
+          {"a leading-dot decimal with too many digits", "." <> String.duplicate("1", 40)}
+        ] do
+      test "#{name} is a syntax error" do
+        assert {:error, %Boxic.FEEL.Error{code: :invalid_syntax, message: message}} =
+                 Boxic.FEEL.evaluate(unquote(literal))
+
+        assert message =~ "numeric literal"
+
+        assert {:error, %Boxic.FEEL.Error{code: :invalid_syntax}} =
+                 Boxic.FEEL.parse(unquote(literal))
+      end
+    end
+
+    test "error messages do not echo an arbitrarily long literal" do
+      assert {:error, %Boxic.FEEL.Error{message: message}} =
+               Boxic.FEEL.evaluate(String.duplicate("9", 5_000))
+
+      assert String.length(message) < 120
+    end
+
+    test "literals at the limits still evaluate" do
+      assert {:ok, %Decimal{}} = Boxic.FEEL.evaluate("1e6144")
+      assert {:ok, %Decimal{}} = Boxic.FEEL.evaluate("1e-6144")
+      assert {:ok, %Decimal{}} = Boxic.FEEL.evaluate(String.duplicate("9", 34))
+      assert {:ok, %Decimal{}} = Boxic.FEEL.evaluate(".5")
+    end
+  end
+
+  test "max accepts a single value as well as a list or several values" do
+    for expression <- ["max(5)", "max([5])", "max(5, 3)", "max(3, 5, 4)"] do
+      assert {:ok, five} = Boxic.FEEL.evaluate(expression)
+      assert Decimal.equal?(five, Decimal.new(5)), expression
+    end
+  end
+
+  test "sum and min accept their variadic forms" do
+    assert {:ok, six} = Boxic.FEEL.evaluate("sum(1, 2, 3)")
+    assert Decimal.equal?(six, Decimal.new(6))
+    assert {:ok, one} = Boxic.FEEL.evaluate("sum(1)")
+    assert Decimal.equal?(one, Decimal.new(1))
+    assert {:ok, two} = Boxic.FEEL.evaluate("min(3, 2, 5)")
+    assert Decimal.equal?(two, Decimal.new(2))
+    assert {:ok, four} = Boxic.FEEL.evaluate("min([4, 9])")
+    assert Decimal.equal?(four, Decimal.new(4))
+  end
+
+  describe "null results the specification requires" do
+    test "aggregates over no values are null" do
+      for expression <- [
+            "sum([])",
+            "mean([])",
+            "median([])",
+            "product([])",
+            "min([])",
+            "max([])",
+            "stddev([])",
+            "stddev([47])",
+            "stddev(47)"
+          ] do
+        assert {:ok, nil} == Boxic.FEEL.evaluate(expression), expression
+      end
+    end
+
+    test "counting and listing aggregates over no values are not null" do
+      assert {:ok, zero} = Boxic.FEEL.evaluate("count([])")
+      assert Decimal.equal?(zero, Decimal.new(0))
+      assert {:ok, []} = Boxic.FEEL.evaluate("mode([])")
+      assert {:ok, true} = Boxic.FEEL.evaluate("all([])")
+      assert {:ok, false} = Boxic.FEEL.evaluate("any([])")
+    end
+
+    test "aggregates over values still compute" do
+      assert {:ok, six} = Boxic.FEEL.evaluate("sum([1, 2, 3])")
+      assert Decimal.equal?(six, Decimal.new(6))
+      assert {:ok, two} = Boxic.FEEL.evaluate("mean([1, 2, 3])")
+      assert Decimal.equal?(two, Decimal.new(2))
+      assert {:ok, %Decimal{}} = Boxic.FEEL.evaluate("stddev([2, 4, 7, 5])")
+    end
+
+    test "range functions with a null argument are null" do
+      for expression <- [
+            ~S|before(date("2021-01-01"), null)|,
+            ~S|after(null, date("2021-01-01"))|,
+            "before(1, null)",
+            "includes([1..10], null)",
+            "during(null, [1..10])",
+            "overlaps(null, [1..5])",
+            "meets([1..5], null)",
+            "coincides(null, null)"
+          ] do
+        assert {:ok, nil} == Boxic.FEEL.evaluate(expression), expression
+      end
+    end
+
+    test "range functions on values still evaluate" do
+      assert {:ok, true} = Boxic.FEEL.evaluate("before(1, 10)")
+      assert {:ok, true} = Boxic.FEEL.evaluate("includes([1..10], 5)")
+      assert {:ok, false} = Boxic.FEEL.evaluate("after(1, 10)")
+    end
+  end
+
   test "duration arithmetic preserves kinds and temporal boundary semantics" do
     assert {:ok, %Duration{kind: :day_time} = scaled} =
              Boxic.FEEL.evaluate(~S|duration("PT1H") * 2.5|)
