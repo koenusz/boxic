@@ -151,8 +151,8 @@ Fixes, so that results match the specification:
 
 Security:
 
-- Require `decimal` 3.1.2 or later, which fixes unbounded allocation in
-  `Decimal.round/3` (CVE-2026-97853). Releases 3.1.2 and 3.2.x are tested.
+- Require `decimal` 3.2.1 or later for fixes to `Decimal.round/3` and
+  `Decimal.parse/1` (CVE-2026-97853 and CVE-2026-137152).
 
 ## 0.1.0 - 2026-07-18
 
