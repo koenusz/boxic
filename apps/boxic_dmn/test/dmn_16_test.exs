@@ -245,6 +245,7 @@ defmodule Boxic.DMN16Test do
 
       assert {:ok, one} = Boxic.DMN.evaluate_bkm(model, "Increment", %{"x" => nil})
       assert Decimal.equal?(one, number(1))
+
       assert {:error, {:invalid_arguments, [1 | 2]}} =
                Boxic.DMN.evaluate_service(model, "Service", [1 | 2])
 

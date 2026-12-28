@@ -1,7 +1,7 @@
 # Boxic DMN
 
 Boxic DMN is a native Elixir loader, validator, and evaluator for Decision
-Model and Notation (DMN) 1.4 models. It uses `boxic_feel` for expression
+Model and Notation (DMN) models. It uses `boxic_feel` for expression
 evaluation and does not require a JVM.
 
 ## Installation
@@ -11,7 +11,7 @@ Add `boxic_dmn` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_dmn, "~> 0.1.0"}
+    {:boxic_dmn, "~> 0.2.0"}
   ]
 end
 ```
@@ -49,7 +49,12 @@ Validation returns `:ok` or `{:error, errors}`. Evaluation returns
 
 ## Compatibility
 
-Boxic targets DMN 1.4. Against the vendored official DMN Technology
+Boxic supports DMN 1.4 models and selected DMN 1.6 features, including B-FEEL
+and implicit conversions. The strict/lenient mode switch, enforcement of item
+definition `allowedValues` and `typeConstraint`, and unnamed imports remain
+unsupported.
+
+Against the vendored official DMN Technology
 Compatibility Kit revision `0456e1a2fa5b9c2382cc7380cc6b95f0031e4793`, the
 DMN suite passes all 1,501 selected cases. This result covers the DMN suite;
 the separate FEEL suite is reported by `boxic_feel`.

@@ -6,7 +6,8 @@ also nods to DMN's boxed expressions—decision tables, contexts, relations, and
 other visual forms that make executable decisions understandable.
 
 Boxic is a native Elixir implementation of the Decision Model and Notation
-(DMN) 1.4 standard and its Friendly Enough Expression Language (FEEL). It is an
+(DMN) and its Friendly Enough Expression Language (FEEL). It supports DMN 1.4
+models and selected DMN 1.6 features. It is an
 umbrella project containing:
 
 - `boxic_feel`, the FEEL parser, evaluator, standard library, and Elixir
@@ -191,7 +192,9 @@ Boxic.FEEL.evaluate(~S|date and time(date("2024-12-24"), time("23:59:00"), "Euro
 ```
 
 Numbers passed where an integer is expected, such as a rounding scale or a list
-position, are truncated. The strict error mode is not supported.
+position, are truncated. Boxic does not provide a strict/lenient mode switch.
+It does not enforce item definition `allowedValues` or `typeConstraint`
+constraints or resolve unnamed imports.
 
 ### B-FEEL
 
@@ -365,7 +368,7 @@ mix tck --all --soft-fail --report artifacts/tck-full --format both
 
 ### Current compatibility report
 
-The committed reports were generated on Elixir 1.20.4 / OTP 29 against DMN
+The committed reports were generated on Elixir 1.20.0 / OTP 29 against DMN
 TCK commit `0456e1a2fa5b9c2382cc7380cc6b95f0031e4793`.
 
 | Suite | Passed | Unsupported | Failed / missing / error | Suite coverage | Supported-scope compatibility |

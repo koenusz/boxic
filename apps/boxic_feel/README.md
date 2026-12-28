@@ -11,7 +11,7 @@ Add `boxic_feel` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_feel, "~> 0.1.0"}
+    {:boxic_feel, "~> 0.2.0"}
   ]
 end
 ```
@@ -32,6 +32,10 @@ context = %{
 `Boxic.FEEL.evaluate_unary_test/3` evaluates a DMN unary test against a value.
 All public entry points return `{:ok, value}` or
 `{:error, %Boxic.FEEL.Error{}}`.
+
+Use `Boxic.FEEL.evaluate(expression, context, dialect: :b_feel)` for the
+DMN 1.6 B-FEEL dialect. The default dialect is FEEL. Dedicated unit tests
+cover B-FEEL because the pinned TCK has no B-FEEL cases.
 
 ## Compatibility
 
