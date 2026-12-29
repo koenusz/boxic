@@ -30,6 +30,30 @@ defmodule Boxic.DMN.HitPolicyEqualityTest do
     assert Decimal.equal?(second, 2)
   end
 
+  test "compound priorities skip unranked columns and use secondary ranks for ties" do
+    table = %DecisionTable{
+      hit_policy: "OUTPUT_ORDER",
+      outputs: [
+        %OutputClause{name: "id"},
+        %OutputClause{name: "primary", allowed_values: "1, 2"},
+        %OutputClause{name: "secondary", allowed_values: "3, 4"}
+      ],
+      rules:
+        for(
+          {a, b, c} <- [{1, 2, 3}, {2, 1, 4}, {3, 1, 3}, {4, 1, 3}],
+          do: %DecisionRule{output_entries: [to_string(a), to_string(b), to_string(c)]}
+        )
+    }
+
+    assert {:ok, ordered} = Boxic.DMN.DecisionTable.evaluate(table, %{})
+    assert Enum.map(ordered, &Decimal.to_integer(&1["id"])) == [3, 4, 2, 1]
+
+    assert {:ok, winner} =
+             Boxic.DMN.DecisionTable.evaluate(%{table | hit_policy: "PRIORITY"}, %{})
+
+    assert winner == hd(ordered)
+  end
+
   test "incomparable outputs have no priority" do
     assert {:error, :output_not_in_priority_values} = evaluate("PRIORITY", [~s("1")])
   end

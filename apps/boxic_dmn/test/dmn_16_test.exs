@@ -524,7 +524,9 @@ defmodule Boxic.DMN16Test do
 
     test "reports unknown business knowledge models and wrong arguments", %{model: model} do
       assert {:error, {:bkm_not_found, "Missing"}} = Boxic.DMN.evaluate_bkm(model, "Missing", %{})
-      assert {:error, _reason} = Boxic.DMN.evaluate_bkm(model, "Scale", %{"value" => number(1)})
+      assert {:error, _reason} = Boxic.DMN.evaluate_bkm(model, "Scale", %{"unknown" => number(1)})
+      assert {:error, _reason} = Boxic.DMN.evaluate_bkm(model, "Scale", [number(1)])
+      assert {:ok, nil} = Boxic.DMN.evaluate_bkm(model, "Scale", %{"value" => number(1)})
     end
   end
 

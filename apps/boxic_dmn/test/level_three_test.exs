@@ -210,8 +210,77 @@ defmodule Boxic.DMN.LevelThreeTest do
   test "decision cycles across models are still rejected" do
     a = doc("urn:a", import_xml("urn:b", "b") <> decision("A", "b.B", requires("urn:b#B")))
     b = doc("urn:b", import_xml("urn:a", "a") <> decision("B", "a.A", requires("urn:a#A")))
-    assert {:ok, m} = DMN.load_xml(a, imports: %{"urn:b" => b})
-    assert {:error, {:cyclic_decision_dependency, "A"}} = DMN.evaluate(m, "A")
+    assert {:error, [%{code: :cyclic_requirement}]} = DMN.load_xml(a, imports: %{"urn:b" => b})
+  end
+
+  test "requirements through service outputs and BKMs cannot be cyclic" do
+    require_b = ~s|<knowledgeRequirement><requiredKnowledge href="#b"/></knowledgeRequirement>|
+
+    service =
+      ~s|<decisionService name="Serve" id="b"><variable name="Serve"/><outputDecision href="#Answer"/></decisionService>|
+
+    body = decision("Answer", "Serve()", require_b) <> service
+    assert {:error, [%{code: :cyclic_requirement}]} = DMN.load_xml(doc("urn:s", body))
+
+    bkm =
+      ~s|<businessKnowledgeModel id="b" name="F"><variable name="F"/><encapsulatedLogic><literalExpression><text>1</text></literalExpression></encapsulatedLogic>#{require_b}</businessKnowledgeModel>|
+
+    assert {:error, [%{code: :cyclic_requirement}]} = DMN.load_xml(doc("urn:b", bkm))
+  end
+
+  test "default namespaces follow declaration order even when requirements are reversed" do
+    a =
+      doc(
+        "urn:a",
+        import_xml("urn:z", "") <>
+          import_xml("urn:b", "") <>
+          decision("Answer", "Amount", requires("urn:b#Amount") <> requires("urn:z#Amount"))
+      )
+
+    imports = %{
+      "urn:b" => doc("urn:b", decision("Amount", "2")),
+      "urn:z" => doc("urn:z", decision("Amount", "1"))
+    }
+
+    assert {:ok, m} = DMN.load_xml(a, imports: imports)
+    for name <- ["Answer", "Amount"], do: assert({:ok, %Decimal{coef: 1}} = DMN.evaluate(m, name))
+  end
+
+  test "no input clauses means unconditional rules, and annotations round-trip without evaluation" do
+    xml =
+      doc("urn:t", """
+        <decision name="Result" id="r"><variable name="Result"/>
+        <decisionTable><output name="n" typeRef="number"/><output name="flag" typeRef="boolean"/>
+        <annotation name="Reason"/><annotation name="Notes"/>
+        <rule><outputEntry><text>[3]</text></outputEntry><outputEntry><text>true</text></outputEntry>
+        <annotationEntry><text>1 / 0</text></annotationEntry><annotationEntry/></rule>
+        </decisionTable></decision>
+      """)
+
+    assert {:ok, m} = DMN.load_xml(xml)
+    assert {:ok, encoded} = DMN.encode_xml(m)
+    assert {:ok, reloaded} = DMN.load_xml(encoded)
+    assert reloaded.decisions["r"].expression.annotations == ["Reason", "Notes"]
+    assert hd(reloaded.decisions["r"].expression.rules).annotation_entries == ["1 / 0", nil]
+
+    assert {:ok, %{"n" => %Decimal{coef: 3}, "flag" => true}} =
+             DMN.evaluate(reloaded, "Result", %{}, error_mode: :strict)
+  end
+
+  test "service membership survives export" do
+    xml =
+      doc(
+        "urn:s",
+        decision("Hidden", "1") <>
+          decision("Out", "Hidden", requires("#Hidden")) <>
+          ~s|<decisionService id="s" name="Serve"><variable name="Serve"/><outputDecision href="#Out"/><encapsulatedDecision href="#Hidden"/></decisionService>|
+      )
+
+    assert {:ok, m} = DMN.load_xml(xml)
+    assert {:ok, encoded} = DMN.encode_xml(m)
+    assert {:ok, copy} = DMN.load_xml(encoded)
+    assert copy.decision_services["s"].encapsulated_decisions == ["Hidden"]
+    assert {:ok, %Decimal{coef: 1}} = DMN.evaluate_service(copy, "Serve", [])
   end
 
   test "empty prefix keeps local precedence" do

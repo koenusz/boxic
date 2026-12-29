@@ -90,7 +90,9 @@ defmodule Boxic.DMN.XML.Writer do
 
   defp imports(imports) do
     imports
-    |> Enum.sort_by(fn {namespace, import} -> {namespace || "", import.name || ""} end)
+    |> Enum.sort_by(fn {namespace, import} ->
+      {import.position, namespace || "", import.name || ""}
+    end)
     |> Enum.map(fn {_namespace, %Import{} = import} ->
       element(
         "import",
@@ -169,6 +171,7 @@ defmodule Boxic.DMN.XML.Writer do
     children =
       optional(service.variable, &variable/1) ++
         Enum.map(service.output_decisions, &reference_element("outputDecision", &1)) ++
+        Enum.map(service.encapsulated_decisions, &reference_element("encapsulatedDecision", &1)) ++
         Enum.map(service.input_decisions, &reference_element("inputDecision", &1)) ++
         Enum.map(service.input_data, &reference_element("inputData", &1))
 
@@ -339,7 +342,9 @@ defmodule Boxic.DMN.XML.Writer do
         {"outputLabel", table.output_label}
       ]),
       Enum.map(table.inputs, &input_clause/1) ++
-        Enum.map(table.outputs, &output_clause/1) ++ Enum.map(table.rules, &decision_rule/1)
+        Enum.map(table.outputs, &output_clause/1) ++
+        Enum.map(table.annotations, &element("annotation", [{"name", &1}], [])) ++
+        Enum.map(table.rules, &decision_rule/1)
     )
   end
 
@@ -377,7 +382,11 @@ defmodule Boxic.DMN.XML.Writer do
       "rule",
       attrs([{"id", rule.id}]),
       Enum.map(rule.input_entries, &text_container("inputEntry", &1)) ++
-        Enum.map(rule.output_entries, &text_container("outputEntry", &1))
+        Enum.map(rule.output_entries, &text_container("outputEntry", &1)) ++
+        Enum.map(
+          rule.annotation_entries,
+          &element("annotationEntry", [], optional_text_element(&1))
+        )
     )
   end
 

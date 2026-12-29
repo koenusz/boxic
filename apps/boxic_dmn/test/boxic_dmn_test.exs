@@ -165,7 +165,7 @@ defmodule Boxic.DMNTest do
 
     assert {:ok, model} = Boxic.DMN.inspect_xml(malformed_table)
     assert {:error, errors} = Boxic.DMN.validate(model)
-    assert {:missing_table_component, {:decision_table, "table", :inputs}} in errors
+    refute {:missing_table_component, {:decision_table, "table", :inputs}} in errors
     assert {:missing_table_component, {:decision_table, "table", :outputs}} in errors
     assert {:missing_table_component, {:decision_table, "table", :rules}} in errors
 
@@ -227,7 +227,7 @@ defmodule Boxic.DMNTest do
     assert {:error, {:missing_input, "Amount"}} = Boxic.DMN.evaluate(model, "Total")
   end
 
-  test "detects cyclic decision dependencies during execution" do
+  test "detects cyclic decision dependencies before execution" do
     xml = """
     <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/"
       id="defs" name="cycle" namespace="urn:cycle">
@@ -242,9 +242,7 @@ defmodule Boxic.DMNTest do
     </definitions>
     """
 
-    assert {:ok, model} = Boxic.DMN.load_xml(xml)
-    assert :ok = Boxic.DMN.validate(model)
-    assert {:error, {:cyclic_decision_dependency, "a"}} = Boxic.DMN.evaluate(model, "A")
+    assert {:error, [%{code: :cyclic_requirement}]} = Boxic.DMN.load_xml(xml)
   end
 
   test "parses and evaluates a unique decision table with multiple outputs and defaults" do

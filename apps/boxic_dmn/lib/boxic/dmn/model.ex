@@ -60,12 +60,13 @@ end
 
 defmodule Boxic.DMN.Model.Import do
   @moduledoc "Normalized DMN import declaration."
-  defstruct [:name, :namespace, :location_uri, :import_type]
+  defstruct [:name, :namespace, :location_uri, :import_type, :position]
 
   @type t :: %__MODULE__{
           name: String.t() | nil,
           namespace: String.t() | nil,
           location_uri: String.t() | nil,
+          position: non_neg_integer() | nil,
           import_type: String.t() | nil
         }
 end
@@ -259,13 +260,22 @@ end
 
 defmodule Boxic.DMN.Model.DecisionService do
   @moduledoc "Normalized callable decision service."
-  defstruct [:id, :name, :variable, output_decisions: [], input_decisions: [], input_data: []]
+  defstruct [
+    :id,
+    :name,
+    :variable,
+    output_decisions: [],
+    encapsulated_decisions: [],
+    input_decisions: [],
+    input_data: []
+  ]
 
   @type t :: %__MODULE__{
           id: String.t() | nil,
           name: String.t() | nil,
           variable: Boxic.DMN.Model.Variable.t() | nil,
           output_decisions: [String.t()],
+          encapsulated_decisions: [String.t()],
           input_decisions: [String.t()],
           input_data: [String.t()]
         }
@@ -341,13 +351,23 @@ end
 
 defmodule Boxic.DMN.Model.DecisionTable do
   @moduledoc "Normalized decision table independent of XML layout."
-  defstruct [:id, :hit_policy, :aggregation, :output_label, inputs: [], outputs: [], rules: []]
+  defstruct [
+    :id,
+    :hit_policy,
+    :aggregation,
+    :output_label,
+    inputs: [],
+    outputs: [],
+    annotations: [],
+    rules: []
+  ]
 
   @type t :: %__MODULE__{
           id: String.t() | nil,
           hit_policy: String.t() | nil,
           aggregation: String.t() | nil,
           output_label: String.t() | nil,
+          annotations: [String.t()],
           inputs: [Boxic.DMN.Model.InputClause.t()],
           outputs: [Boxic.DMN.Model.OutputClause.t()],
           rules: [Boxic.DMN.Model.DecisionRule.t()]
@@ -383,11 +403,12 @@ end
 
 defmodule Boxic.DMN.Model.DecisionRule do
   @moduledoc "Normalized decision-table rule with ordered input and output entries."
-  defstruct [:id, input_entries: [], output_entries: []]
+  defstruct [:id, input_entries: [], output_entries: [], annotation_entries: []]
 
   @type t :: %__MODULE__{
           id: String.t() | nil,
           input_entries: [String.t()],
-          output_entries: [String.t()]
+          output_entries: [String.t()],
+          annotation_entries: [String.t() | nil]
         }
 end

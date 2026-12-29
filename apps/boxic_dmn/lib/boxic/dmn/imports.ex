@@ -29,12 +29,30 @@ defmodule Boxic.DMN.Imports do
         {scope(model, type), item}
 
       :error ->
-        Enum.find_value(model.item_definitions, fn {id, item} ->
+        model.item_definitions
+        |> Enum.sort_by(fn {id, _} -> precedence(model, id) end)
+        |> Enum.find_value(fn {id, item} ->
           if is_binary(id) and is_binary(item.name) and name(model, id, item.name) == type,
             do: {scope(model, id), item}
         end)
     end
   end
+
+  # §6.3.3 gives local definitions precedence, then imports in document order.
+  def precedence(model, id) when is_binary(id) do
+    case String.split(id, "#", parts: 2) do
+      [ns, _] when ns != model.definitions.namespace ->
+        case model.imports[ns] do
+          %{position: n} -> {1, n, id}
+          _ -> {2, nil, id}
+        end
+
+      _ ->
+        {0, nil, id}
+    end
+  end
+
+  def precedence(_, id), do: {2, nil, id}
 
   def reference_key(_model, href) when not is_binary(href), do: href
 

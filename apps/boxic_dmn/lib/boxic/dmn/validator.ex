@@ -31,7 +31,7 @@ defmodule Boxic.DMN.Validator do
         validate_decision_services(model) ++
         validate_expression_languages(model) ++
         validate_unique_names(model) ++
-        validate_references(model)
+        validate_references(model) ++ Boxic.DMN.RequirementGraph.errors(model)
 
     case Enum.uniq(errors) do
       [] -> :ok
@@ -158,8 +158,20 @@ defmodule Boxic.DMN.Validator do
 
   defp validate_bkms(bkms) do
     Enum.flat_map(bkms, fn {id, bkm} ->
-      required(bkm, [:name], {:bkm, id}) ++ validate_expression(bkm.expression, id)
+      required(bkm, [:name], {:bkm, id}) ++
+        check_invocable(bkm, id) ++
+        distinct(bkm.parameters, id) ++ validate_expression(bkm.expression, id)
     end)
+  end
+
+  defp check_invocable(%{variable: nil}, _), do: []
+  defp check_invocable(%{name: name, variable: %{name: name}}, _), do: []
+  defp check_invocable(_, id), do: [{:invocable_name_mismatch, id}]
+
+  defp distinct(items, owner) do
+    for {name, count} <- Enum.frequencies_by(items, & &1.name),
+        count > 1,
+        do: {:duplicate_local_name, owner, name}
   end
 
   defp validate_item_definitions(model) do
@@ -191,19 +203,20 @@ defmodule Boxic.DMN.Validator do
   end
 
   defp validate_item_components(components, owner) do
-    Enum.flat_map(components, fn component ->
-      required(component, [:name], {:item_component, owner}) ++
-        validate_item_components(component.components, "#{owner}.#{component.name}")
-    end)
+    distinct(components, owner) ++
+      Enum.flat_map(components, fn component ->
+        required(component, [:name], {:item_component, owner}) ++
+          validate_item_components(component.components, "#{owner}.#{component.name}")
+      end)
   end
 
   defp validate_decision_services(model) do
     Enum.flat_map(model.decision_services, fn {id, service} ->
       model = Imports.scope(model, id)
-      errors = required(service, [:name], {:decision_service, id})
+      errors = required(service, [:name], {:decision_service, id}) ++ check_invocable(service, id)
 
       output_errors =
-        Enum.flat_map(service.output_decisions, fn reference ->
+        Enum.flat_map(service.output_decisions ++ service.encapsulated_decisions, fn reference ->
           if Map.has_key?(model.decisions, Imports.reference_key(model, reference)),
             do: [],
             else: [{:unresolved_service_output, id, reference}]
@@ -241,7 +254,9 @@ defmodule Boxic.DMN.Validator do
     do: validate_invocation(invocation, id)
 
   defp validate_expression(%FunctionDefinition{} = function, id),
-    do: validate_expression(function.body, "#{id}:function_body")
+    do:
+      distinct(function.parameters, id) ++
+        validate_expression(function.body, "#{id}:function_body")
 
   defp validate_expression(%Relation{} = relation, id), do: validate_relation(relation, id)
 
@@ -268,7 +283,8 @@ defmodule Boxic.DMN.Validator do
 
   defp validate_relation(%Relation{columns: columns, rows: rows}, id) do
     column_errors =
-      Enum.flat_map(columns, &required(&1, [:name], {:relation_column, id}))
+      distinct(columns, id) ++
+        Enum.flat_map(columns, &required(&1, [:name], {:relation_column, id}))
 
     row_errors =
       rows
@@ -291,6 +307,11 @@ defmodule Boxic.DMN.Validator do
     do: [{:missing_context_entries, id}]
 
   defp validate_context(%ContextExpression{entries: entries}, id) do
+    variables = for entry <- entries, entry.variable != nil, do: entry.variable
+    distinct(variables, id) ++ context_errors(entries, id)
+  end
+
+  defp context_errors(entries, id) do
     last_index = length(entries) - 1
 
     entries
@@ -320,7 +341,6 @@ defmodule Boxic.DMN.Validator do
   defp validate_decision_table(table, decision_id) do
     errors =
       []
-      |> require_nonempty(table.inputs, {:decision_table, decision_id, :inputs})
       |> require_nonempty(table.outputs, {:decision_table, decision_id, :outputs})
       |> require_nonempty(table.rules, {:decision_table, decision_id, :rules})
 
@@ -343,7 +363,19 @@ defmodule Boxic.DMN.Validator do
 
     policy_errors = validate_hit_policy(table, decision_id)
 
-    errors ++ rule_errors ++ missing_texts(table, decision_id) ++ policy_errors
+    annotation_errors =
+      for {label, i} <- Enum.with_index(table.annotations),
+          label in [nil, ""],
+          do: {:missing_annotation_name, decision_id, i}
+
+    excess =
+      for rule <- table.rules,
+          length(rule.annotation_entries) > length(table.annotations),
+          do: {:excess_annotation_entries, rule.id}
+
+    errors ++
+      rule_errors ++
+      missing_texts(table, decision_id) ++ policy_errors ++ annotation_errors ++ excess
   end
 
   @doc false
@@ -527,7 +559,28 @@ defmodule Boxic.DMN.Validator do
     do: Enum.flat_map(Map.values(scopes), &validate_unique_names/1)
 
   defp validate_unique_names(model) do
-    (Map.values(model.input_data) ++ Map.values(model.decisions) ++ Map.values(model.bkms))
+    nodes =
+      Map.values(model.input_data) ++
+        Map.values(model.decisions) ++
+        Map.values(model.bkms) ++ Map.values(model.decision_services)
+
+    names = MapSet.new(nodes ++ Map.values(model.item_definitions), & &1.name)
+
+    collisions =
+      model.imports
+      |> Map.values()
+      |> Enum.group_by(& &1.name)
+      |> Enum.flat_map(fn {name, entries} ->
+        if name not in ["", nil] and (length(entries) > 1 or MapSet.member?(names, name)),
+          do: [{:duplicate_import_name, name}],
+          else: []
+      end)
+
+    collisions ++ duplicate_names(nodes)
+  end
+
+  defp duplicate_names(nodes) do
+    nodes
     |> Enum.reject(&is_nil(&1.name))
     |> Enum.group_by(& &1.name)
     |> Enum.flat_map(fn
@@ -537,7 +590,8 @@ defmodule Boxic.DMN.Validator do
   end
 
   defp validate_references(model) do
-    Enum.flat_map(model.decisions, fn {decision_id, decision} ->
+    Enum.flat_map(Map.to_list(model.decisions) ++ Map.to_list(model.bkms), fn {decision_id,
+                                                                               decision} ->
       Enum.flat_map(decision.requirements, fn requirement ->
         target =
           case requirement.kind do

@@ -195,8 +195,8 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_expression(%DecisionTable{} = table, context, _model),
-    do: DecisionTableEvaluator.evaluate(table, context)
+  defp evaluate_expression(%DecisionTable{} = table, context, model),
+    do: DecisionTableEvaluator.evaluate(table, context, &coerce_result(&1, &2, model))
 
   defp evaluate_expression(%ContextExpression{} = expression, context, model),
     do: evaluate_context(expression, context, model)
@@ -277,7 +277,7 @@ defmodule Boxic.DMN.Evaluator do
       Enum.reduce_while(source, {:ok, []}, fn item, {:ok, result} ->
         case evaluate_expression(
                expression.body,
-               Map.put(context, expression.variable, item),
+               context |> Map.put("partial", result) |> Map.put(expression.variable, item),
                model
              ) do
           {:ok, value} -> {:cont, {:ok, result ++ [value]}}
@@ -377,8 +377,15 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp resolve_requirements(model, decision, context, memo, visiting) do
-    Enum.reduce_while(decision.requirements, {:ok, context, memo}, fn requirement,
-                                                                      {:ok, acc, memo} ->
+    requirements =
+      Enum.sort_by(decision.requirements, fn req ->
+        case Imports.precedence(model, req.href) do
+          {0, _, _} -> -1
+          {_, position, _} -> position
+        end
+      end)
+
+    Enum.reduce_while(requirements, {:ok, context, memo}, fn requirement, {:ok, acc, memo} ->
       case resolve_requirement(model, requirement, acc, memo, visiting) do
         {:ok, next_context, next_memo} -> {:cont, {:ok, next_context, next_memo}}
         {:error, _reason} = error -> {:halt, error}
@@ -619,7 +626,7 @@ defmodule Boxic.DMN.Evaluator do
     with :ok <- validate_invocation_result_shape(invocation, bkm),
          {:ok, bindings} <- evaluate_bindings(invocation.bindings, context, model),
          :ok <- validate_bkm_arguments(bkm, bindings),
-         values = Enum.map(bkm.parameters, &Map.fetch!(bindings, &1.name)),
+         values = Enum.map(bkm.parameters, &Map.get(bindings, &1.name)),
          {:ok, values} <- coerce_parameter_values(values, bkm.parameters, model),
          bindings = Map.new(Enum.zip(Enum.map(bkm.parameters, & &1.name), values)),
          {:ok, bkm_context, _memo} <-
@@ -669,11 +676,15 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp evaluate_bindings(bindings, context, model) do
-    Enum.reduce_while(bindings, {:ok, %{}}, fn binding, {:ok, result} ->
-      case evaluate_expression(binding.expression, context, model) do
-        {:ok, value} -> {:cont, {:ok, Map.put(result, binding.parameter, value)}}
-        {:error, _reason} = error -> {:halt, error}
-      end
+    Enum.reduce_while(bindings, {:ok, %{}}, fn
+      binding, {:ok, result} when is_map_key(result, binding.parameter) ->
+        {:halt, {:error, {:duplicate_binding, binding.parameter}}}
+
+      binding, {:ok, result} ->
+        case evaluate_expression(binding.expression, context, model) do
+          {:ok, value} -> {:cont, {:ok, Map.put(result, binding.parameter, value)}}
+          {:error, _reason} = error -> {:halt, error}
+        end
     end)
   end
 
@@ -681,7 +692,7 @@ defmodule Boxic.DMN.Evaluator do
     expected = Enum.map(bkm.parameters, & &1.name) |> MapSet.new()
     actual = Map.keys(bindings) |> MapSet.new()
 
-    if expected == actual,
+    if MapSet.subset?(actual, expected) and (map_size(bindings) > 0 or bkm.parameters == []),
       do: :ok,
       else:
         {:error,
@@ -1008,11 +1019,11 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp normalize_service_args(args, names) do
-    if Enum.all?(args, &match?({:named_arg, _, _}, &1)) do
+    if args != [] and Enum.all?(args, &match?({:named_arg, _, _}, &1)) do
       values = Map.new(args, fn {:named_arg, name, value} -> {name, value} end)
 
-      if Map.keys(values) |> MapSet.new() == MapSet.new(names),
-        do: {:ok, Enum.map(names, &Map.fetch!(values, &1))},
+      if map_size(values) == length(args) and Map.keys(values) -- names == [],
+        do: {:ok, Enum.map(names, &Map.get(values, &1))},
         else: {:error, {:decision_service_argument_mismatch, names, Map.keys(values)}}
     else
       if length(args) == length(names),
@@ -1050,7 +1061,7 @@ defmodule Boxic.DMN.Evaluator do
         id == name or (is_binary(node.name) and Imports.name(model, id, node.name) == name)
       end)
 
-    case Enum.min_by(matches, fn {id, _} -> {id != name, String.contains?(id, "#"), id} end, fn ->
+    case Enum.min_by(matches, fn {id, _} -> {id != name, Imports.precedence(model, id)} end, fn ->
            nil
          end) do
       nil -> {:error, {error, name}}

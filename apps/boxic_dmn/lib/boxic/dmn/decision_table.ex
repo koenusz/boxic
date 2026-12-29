@@ -4,14 +4,24 @@ defmodule Boxic.DMN.DecisionTable do
   alias Boxic.DMN.Model.DecisionTable
   alias Boxic.FEEL.Semantics
 
-  def evaluate(%DecisionTable{} = table, context) do
+  def evaluate(table, context), do: evaluate(table, context, fn value, _ -> {:ok, value} end)
+
+  def evaluate(%DecisionTable{} = table, context, convert) do
     with :ok <- check_texts(table),
          {:ok, input_values} <- evaluate_table_inputs(table.inputs, context),
-         {:ok, matches} <- matching_rules(table.rules, input_values, context),
-         selected = if(table.hit_policy == "FIRST", do: Enum.take(matches, 1), else: matches),
-         {:ok, results} <- evaluate_matched_outputs(selected, table.outputs, context) do
-      reduce_hit_policy(table, matches, results, context)
+         {:ok, matches} <- matching_rules(table.rules, input_values, context) do
+      apply_hits(matches, table, context, convert)
     end
+  end
+
+  defp apply_hits([], table, context, convert),
+    do: evaluate_default_outputs(table.outputs, {context, convert})
+
+  defp apply_hits(matches, table, context, convert) do
+    selected = if table.hit_policy == "FIRST", do: Enum.take(matches, 1), else: matches
+
+    with {:ok, results} <- evaluate_matched_outputs(selected, table.outputs, {context, convert}),
+         do: reduce_hit_policy(table, matches, results, context)
   end
 
   defp check_texts(table) do
@@ -29,10 +39,6 @@ defmodule Boxic.DMN.DecisionTable do
       end
     end)
   end
-
-  defp reduce_hit_policy(table, _rules, [], context)
-       when table.hit_policy in ~w(UNIQUE FIRST ANY PRIORITY COLLECT RULE_ORDER OUTPUT_ORDER),
-       do: evaluate_default_outputs(table.outputs, context)
 
   defp reduce_hit_policy(%DecisionTable{hit_policy: "UNIQUE"}, rules, results, _context) do
     case results do
@@ -115,17 +121,45 @@ defmodule Boxic.DMN.DecisionTable do
     end
   end
 
-  defp order_by_priority(%DecisionTable{outputs: [priority_output | others]}, results, context) do
-    with values when is_binary(values) <- priority_output.allowed_values,
-         {:ok, priorities} <- evaluate_priority_values(values, context),
-         key = if(others != [], do: priority_output.name || priority_output.label),
-         ranked <- Enum.map(results, &rank_result(&1, key, priorities)),
-         true <- Enum.all?(ranked, &match?({rank, _} when is_integer(rank), &1)) do
-      {:ok, ranked |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(&elem(&1, 1))}
+  # §8.2.11 orders by every ranked component, left to right. Columns
+  # without output values still appear in the result but do not break ties.
+  defp order_by_priority(%DecisionTable{outputs: outputs}, results, context) do
+    ranked = Enum.filter(outputs, &is_binary(&1.allowed_values))
+
+    if ranked == [] do
+      {:error, :missing_output_priorities}
     else
-      nil -> {:error, :missing_output_priorities}
-      false -> {:error, :output_not_in_priority_values}
-      {:error, _reason} = error -> error
+      initial = Enum.map(results, &{[], &1})
+
+      ranked
+      |> Enum.reverse()
+      |> Enum.reduce_while({:ok, initial}, fn output, {:ok, rows} ->
+        key = if length(outputs) > 1, do: output.name || output.label
+
+        case rank_column(rows, key, output.allowed_values, context) do
+          {:ok, ranked} -> {:cont, {:ok, ranked}}
+          error -> {:halt, error}
+        end
+      end)
+      |> case do
+        {:ok, rows} -> {:ok, rows |> Enum.sort_by(&elem(&1, 0)) |> Enum.map(&elem(&1, 1))}
+        error -> error
+      end
+    end
+  end
+
+  defp rank_column(rows, key, values, context) do
+    with {:ok, priorities} <- evaluate_priority_values(values, context) do
+      ranked =
+        Enum.map(rows, fn {ranks, result} ->
+          value = if is_nil(key), do: result, else: Map.fetch!(result, key)
+          rank = Enum.find_index(priorities, &(Semantics.equal(&1, value) == true))
+          {[rank | ranks], result}
+        end)
+
+      if Enum.any?(ranked, &match?({[nil | _], _}, &1)),
+        do: {:error, :output_not_in_priority_values},
+        else: {:ok, ranked}
     end
   end
 
@@ -135,11 +169,6 @@ defmodule Boxic.DMN.DecisionTable do
       {:ok, _value} -> {:error, :invalid_output_priorities}
       error -> error
     end
-  end
-
-  defp rank_result(result, key, priorities) do
-    value = if is_nil(key), do: result, else: Map.fetch!(result, key)
-    {Enum.find_index(priorities, &(Semantics.equal(&1, value) == true)), result}
   end
 
   defp evaluate_table_inputs(inputs, context) do
@@ -180,7 +209,7 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   defp evaluate_rule_outputs(rule, outputs, context) do
-    with {:ok, values} <- evaluate_output_entries(rule.output_entries, context) do
+    with {:ok, values} <- evaluate_output_entries(rule.output_entries, outputs, context) do
       shape_output(outputs, values)
     end
   end
@@ -189,17 +218,20 @@ defmodule Boxic.DMN.DecisionTable do
     defaults = Enum.map(outputs, & &1.default_output)
 
     if Enum.all?(defaults, &is_binary/1) do
-      with {:ok, values} <- evaluate_output_entries(defaults, context),
+      with {:ok, values} <- evaluate_output_entries(defaults, outputs, context),
            do: shape_output(outputs, values)
     else
       {:ok, nil}
     end
   end
 
-  defp evaluate_output_entries(entries, context) do
-    Enum.reduce_while(entries, {:ok, []}, fn expression, {:ok, values} ->
-      case Boxic.FEEL.evaluate(expression, context) do
-        {:ok, value} -> {:cont, {:ok, values ++ [value]}}
+  defp evaluate_output_entries(entries, outputs, {scope, convert}) do
+    Enum.reduce_while(Enum.zip(entries, outputs), {:ok, []}, fn {expression, output},
+                                                                {:ok, values} ->
+      with {:ok, value} <- Boxic.FEEL.evaluate(expression, scope),
+           {:ok, value} <- convert.(value, output.type_ref) do
+        {:cont, {:ok, values ++ [value]}}
+      else
         {:error, _reason} = error -> {:halt, error}
       end
     end)
@@ -214,8 +246,4 @@ defmodule Boxic.DMN.DecisionTable do
       do: {:ok, names |> Enum.zip(values) |> Map.new()},
       else: {:error, :unnamed_multiple_outputs}
   end
-
-  # FEEL names may contain spaces and reserved words. The dependency graph gives
-  # us the exact declared names, so compile those names to unambiguous evaluator
-  # bindings before parsing the literal expression.
 end

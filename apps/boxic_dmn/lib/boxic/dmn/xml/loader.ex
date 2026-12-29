@@ -43,7 +43,7 @@ defmodule Boxic.DMN.XML.Loader do
     rule inputEntry outputEntry context contextEntry invocation binding parameter
     functionDefinition relation column row list conditional if then else filter
     in match for some every return satisfies description documentation extensionElements
-    authorityRequirement annotationClause annotationEntry DMNDI DMNDiagram
+    authorityRequirement annotation annotationClause annotationEntry DMNDI DMNDiagram
     encapsulatedDecision
   )
 
@@ -65,6 +65,7 @@ defmodule Boxic.DMN.XML.Loader do
     "formalParameter" => ~w(id name typeRef),
     "decisionService" => ~w(id name),
     "outputDecision" => ~w(href),
+    "encapsulatedDecision" => ~w(href),
     "inputDecision" => ~w(href),
     "literalExpression" => ~w(id typeRef expressionLanguage),
     "decisionTable" => ~w(id hitPolicy aggregation outputLabel),
@@ -72,6 +73,7 @@ defmodule Boxic.DMN.XML.Loader do
     "inputExpression" => ~w(typeRef),
     "output" => ~w(id name label typeRef),
     "rule" => ~w(id),
+    "annotation" => ~w(name),
     "context" => ~w(id),
     "contextEntry" => ~w(id),
     "invocation" => ~w(id typeRef),
@@ -523,11 +525,13 @@ defmodule Boxic.DMN.XML.Loader do
       source_profile: source_profile,
       imports:
         import_nodes
-        |> Map.new(fn import ->
+        |> Enum.with_index()
+        |> Map.new(fn {import, position} ->
           namespace = attr(import, "namespace")
 
           {namespace,
            %Import{
+             position: position,
              name: attr(import, "name"),
              namespace: namespace,
              location_uri: attr(import, "locationURI"),
@@ -554,10 +558,8 @@ defmodule Boxic.DMN.XML.Loader do
         {"extensionElements", "extension elements"},
         {"authorityRequirement", "authority requirements"},
         {"annotationClause", "decision-table annotation clauses"},
-        {"annotationEntry", "decision-table annotation entries"},
         {"DMNDI", "DMNDI layout"},
-        {"DMNDiagram", "DMNDI layout"},
-        {"encapsulatedDecision", "encapsulated decision references"}
+        {"DMNDiagram", "DMNDI layout"}
       ]
       |> Enum.flat_map(fn {local_name, label} ->
         count = length(nodes(document, ".//*[local-name()='#{local_name}']"))
@@ -651,6 +653,7 @@ defmodule Boxic.DMN.XML.Loader do
       name: attr(node, "name"),
       variable: parse_variable(node),
       output_decisions: service_references(node, "outputDecision"),
+      encapsulated_decisions: service_references(node, "encapsulatedDecision"),
       input_decisions: service_references(node, "inputDecision"),
       input_data: service_references(node, "inputData")
     }
@@ -926,6 +929,7 @@ defmodule Boxic.DMN.XML.Loader do
       hit_policy: node |> attr("hitPolicy") |> normalize_hit_policy(),
       aggregation: attr(node, "aggregation"),
       output_label: attr(node, "outputLabel"),
+      annotations: Enum.map(nodes(node, "./*[local-name()='annotation']"), &attr(&1, "name")),
       inputs: Enum.map(nodes(node, "./*[local-name()='input']"), &parse_input_clause/1),
       outputs: Enum.map(nodes(node, "./*[local-name()='output']"), &parse_output_clause/1),
       rules: Enum.map(nodes(node, "./*[local-name()='rule']"), &parse_decision_rule/1)
@@ -962,6 +966,8 @@ defmodule Boxic.DMN.XML.Loader do
     %DecisionRule{
       id: attr(node, "id"),
       input_entries: Enum.map(nodes(node, "./*[local-name()='inputEntry']"), &text_child/1),
+      annotation_entries:
+        Enum.map(nodes(node, "./*[local-name()='annotationEntry']"), &text_child/1),
       output_entries: Enum.map(nodes(node, "./*[local-name()='outputEntry']"), &text_child/1)
     }
   end
