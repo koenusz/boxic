@@ -41,7 +41,12 @@ defmodule Boxic.FEEL do
           | {:function, [String.t()], ast()}
           | {:call, ast(), [ast()]}
   @type context :: %{
-          optional(String.t() | Boxic.FEEL.Diagnostics | Boxic.FEEL.ExternalFunctions) => term()
+          optional(
+            String.t()
+            | Boxic.FEEL.Diagnostics
+            | Boxic.FEEL.ExternalFunctions
+            | Boxic.FEEL.Types
+          ) => term()
         }
 
   @typedoc """

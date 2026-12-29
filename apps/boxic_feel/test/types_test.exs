@@ -49,6 +49,10 @@ defmodule Boxic.FEEL.TypesTest do
 
   test "builtin signatures and calls respect the enclosing scope" do
     for {expression, expected} <- [
+          {"abs instance of function<number> -> number", true},
+          {"abs instance of function<string> -> number", false},
+          {"abs instance of function<days and time duration> -> days and time duration", true},
+          {"(function(x:number) abs(x)) instance of function<number> -> number", true},
           {"string length instance of function<string> -> number", true},
           {"string length instance of function<number> -> number", false},
           {"string length instance of function<> -> number", false},

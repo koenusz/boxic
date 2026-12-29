@@ -200,6 +200,7 @@ defmodule Boxic.FEEL.Types do
   defp accepts?({:builtin, name}, {:function, _, _} = target, context) do
     case builtin_type(name) do
       :unknown -> false
+      {:overloads, signatures} -> Enum.any?(signatures, &conforms?(&1, target, context))
       signature -> conforms?(signature, target, context)
     end
   end
@@ -249,12 +250,50 @@ defmodule Boxic.FEEL.Types do
   defp builtin_type(name) when name in ~w(sum product mean median stddev),
     do: {:function, [{:list, "number"}], "number"}
 
+  defp builtin_type("abs"),
+    do: {:overloads, for(t <- ~w(number day_time year_month), do: {:function, [t], t})}
+
+  defp builtin_type("today"), do: {:function, [], "date"}
+  defp builtin_type("now"), do: {:function, [], "date_time"}
+  defp builtin_type("string"), do: {:function, ["Any"], "string"}
+  defp builtin_type("is"), do: {:function, ["Any", "Any"], "boolean"}
+  defp builtin_type("split"), do: {:function, ["string", "string"], {:list, "string"}}
+  defp builtin_type("list_contains"), do: {:function, [{:list, "Any"}, "Any"], "boolean"}
+  defp builtin_type("index_of"), do: {:function, [{:list, "Any"}, "Any"], {:list, "number"}}
+
+  defp builtin_type(name) when name in ~w(all any),
+    do: {:function, [{:list, "boolean"}], "boolean"}
+
+  defp builtin_type(name)
+       when name in ~w(decimal round_up round_down round_half_up round_half_down),
+       do: {:function, ["number", "number"], "number"}
+
+  defp builtin_type(name) when name in ~w(floor ceiling),
+    do:
+      {:overloads,
+       [{:function, ["number"], "number"}, {:function, ["number", "number"], "number"}]}
+
+  defp builtin_type(name) when name in ~w(day_of_year day_of_week month_of_year week_of_year) do
+    result = if name in ~w(day_of_year week_of_year), do: "number", else: "string"
+    {:overloads, for(t <- ~w(date date_time), do: {:function, [t], result})}
+  end
+
   defp builtin_type(_), do: :unknown
 
   defp infer({:call, callee, args}, bindings) do
     case infer(callee, bindings) do
-      {:function, params, type} when length(params) == length(args) -> type
-      _ -> :unknown
+      {:overloads, signatures} ->
+        actual = Enum.map(args, &infer(&1, bindings))
+
+        Enum.find_value(signatures, :unknown, fn {:function, params, result} ->
+          if arguments?(actual, params, bindings.closure), do: result
+        end)
+
+      {:function, params, type} when length(params) == length(args) ->
+        type
+
+      _ ->
+        :unknown
     end
   end
 
