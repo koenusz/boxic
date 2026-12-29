@@ -210,7 +210,8 @@ defmodule Boxic.DMN.Evaluator do
        fn args ->
          names = Enum.map(function.parameters, & &1.name)
 
-         with {:ok, values} <- normalize_service_args(args, names) do
+         with {:ok, values} <- normalize_service_args(args, names),
+              {:ok, values} <- coerce_parameter_values(values, function.parameters, model) do
            evaluate_expression(
              function.body,
              Map.merge(context, Map.new(Enum.zip(names, values))),
@@ -623,7 +624,7 @@ defmodule Boxic.DMN.Evaluator do
        when is_binary(name) do
     case find_bkm(model, String.trim(name)) do
       {:ok, id, bkm} ->
-        evaluate_bkm_invocation(invocation, bkm, context, Imports.scope(model, id))
+        evaluate_bkm_invocation(invocation, bkm, context, model, Imports.scope(model, id))
 
       {:error, _} ->
         evaluate_callable(invocation, context, model)
@@ -642,35 +643,14 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_bkm_invocation(invocation, bkm, context, model) do
-    with :ok <- validate_invocation_result_shape(invocation, bkm),
-         {:ok, bindings} <- evaluate_bindings(invocation.bindings, context, model),
+  defp evaluate_bkm_invocation(invocation, bkm, context, caller, callee) do
+    with {:ok, bindings} <- evaluate_bindings(invocation.bindings, context, caller),
          :ok <- validate_bkm_arguments(bkm, bindings),
          values = Enum.map(bkm.parameters, &Map.get(bindings, &1.name)),
-         {:ok, values} <- coerce_parameter_values(values, bkm.parameters, model),
-         bindings = Map.new(Enum.zip(Enum.map(bkm.parameters, & &1.name), values)),
-         {:ok, bkm_context, _memo} <-
-           resolve_requirements(model, bkm, context, %{}, MapSet.new()),
-         {:ok, result} <-
-           evaluate_expression(bkm.expression, Map.merge(bkm_context, bindings), model) do
-      coerce_result(result, bkm.variable && bkm.variable.type_ref, model)
-    else
-      nil -> {:error, :missing_invocation_function}
-      error -> error
+         {:ok, result} <- invoke_bkm_from_feel(callee, bkm, context, values) do
+      coerce_result(result, invocation.type_ref, caller)
     end
   end
-
-  defp validate_invocation_result_shape(
-         %Invocation{type_ref: type},
-         %BusinessKnowledgeModel{expression: %LiteralExpression{text: text}}
-       )
-       when type in ["string", "number", "boolean"] and is_binary(text) do
-    if String.starts_with?(String.trim(text), "["),
-      do: {:error, {:invocation_type_error, type}},
-      else: :ok
-  end
-
-  defp validate_invocation_result_shape(_invocation, _bkm), do: :ok
 
   defp invoke_bkm_from_feel(model, bkm, outer_context, args) do
     names = Enum.map(bkm.parameters, & &1.name)
@@ -804,8 +784,9 @@ defmodule Boxic.DMN.Evaluator do
   defp coerce_type(nil, _type, _model), do: {:ok, nil}
 
   # "from singleton list": a one-element list converts to its element for a non-list target.
-  defp coerce_type([value], type, model) when type in @singleton_unwrap_types,
-    do: coerce_type(value, type, model)
+  defp coerce_type([value], type, model)
+       when type in @singleton_unwrap_types and not is_list(value),
+       do: coerce_type(value, type, model)
 
   # Lexical decoding belongs to the host input boundary. A FEEL string
   # requires an explicit constructor even through an imported item alias.
@@ -950,9 +931,11 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp convert_item([single] = value, definition, {model, _} = conversion) do
-    if unwrap_singleton?(definition, model),
-      do: coerce_item_value(single, definition, conversion),
-      else: coerce_item_value(value, definition, conversion)
+    case {unwrap_singleton?(definition, model), is_list(single)} do
+      {true, true} -> {:error, {:type_error, definition.name}}
+      {true, false} -> coerce_item_value(single, definition, conversion)
+      {false, _} -> coerce_item_value(value, definition, conversion)
+    end
   end
 
   defp convert_item(value, definition, model), do: coerce_item_value(value, definition, model)

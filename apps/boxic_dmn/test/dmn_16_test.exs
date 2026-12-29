@@ -54,6 +54,31 @@ defmodule Boxic.DMN16Test do
     end
   end
 
+  test "boxed invocation converts the actual return value once, independently of syntax" do
+    for {body, expected} <- [
+          {"[1]", 1},
+          {"( [1] )", 1},
+          {"[[1]]", nil},
+          {"[1,2]", nil},
+          {"true", nil}
+        ] do
+      model =
+        load!("""
+        <businessKnowledgeModel id="b" name="F">
+          <variable name="F"/>
+          <encapsulatedLogic><literalExpression><text>#{body}</text></literalExpression></encapsulatedLogic>
+        </businessKnowledgeModel>
+        <decision name="Result" id="r"><variable name="Result"/>
+          <knowledgeRequirement><requiredKnowledge href="#b"/></knowledgeRequirement>
+          <invocation typeRef="number"><literalExpression><text>F</text></literalExpression></invocation>
+        </decision>
+        """)
+
+      assert {:ok, value} = Boxic.DMN.evaluate(model, "Result")
+      if expected, do: assert(Decimal.equal?(value, expected)), else: assert(is_nil(value))
+    end
+  end
+
   defp load!(body, definitions_attributes \\ "") do
     assert {:ok, model} = Boxic.DMN.load_xml(document(body, definitions_attributes))
     model
