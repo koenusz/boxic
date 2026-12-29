@@ -7,6 +7,14 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Check service arguments against the types in their declaring documents.
+  Preserve XML prefixes when local names collide in instance data.
+- Detect overlapping UNIQUE rules and defaults on complete tables when
+  unconditional rules or enumerated input domains establish coverage.
+  Limit enumeration to 1,024 combinations.
+- Show aligned table domains, diagram labels and links to boxed logic.
+  Fit generated diagrams and tables to narrower screens.
+
 - Check completed 1.6 documents with `Document.validate/2`. Diagnose
   invalid requirements, service boundaries, bindings and table structure.
   Loading an executable service without an output now fails.

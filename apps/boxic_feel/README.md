@@ -56,6 +56,19 @@ Boxic.FEEL.evaluate("[1 / 0, 3]", %{},
 Without a callback, events go to Logger. The source also corrects the
 named list calls described for the previous release below.
 
+A one-sided range string uses an open delimiter at its missing end.
+The Elixir struct stores that bound as `:unbounded`. Reading the missing
+bound in FEEL returns null.
+
+```elixir
+{:ok, true} = Boxic.FEEL.evaluate(~s|2 in range("[2..)")|)
+{:ok, nil} = Boxic.FEEL.evaluate(~s|range("[2..)").end|)
+```
+
+Type tests inspect the signatures of built-ins and infer results from
+function bodies without running those bodies. Results that depend on
+runtime values or opaque host callbacks may be unknown during inspection.
+
 ## Compatibility
 
 Against the vendored official DMN Technology Compatibility Kit revision

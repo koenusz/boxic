@@ -7,6 +7,13 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Infer built-in overloads and expression results in structural type checks.
+- Support signed and one-sided range strings. An absent endpoint is
+  `:unbounded` in the Elixir range struct and projects to null in FEEL.
+- Reject invalid number separators and out-of-bounds substring requests.
+  Apply XPath 2.0 pattern and replacement checks across matches, split
+  and replace. Include Unicode 15.0 block data for character classes.
+
 - Check nested list, range, context and function types structurally.
   An unmappable type in an instance test now yields null and a diagnostic.
   Typed function parameters support singleton and date conversions.

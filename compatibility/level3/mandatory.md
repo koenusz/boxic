@@ -79,6 +79,21 @@ all 22 passed.
 | Table 75 note 1 | Six invalid substrings returned clipped or empty strings | Apply §10.3.2.9.4 integer conversion first. Require a nonzero start within the string and a positive length no greater than the remaining code points. |
 | Table 75 note 2 | Six pattern cases disagreed, including character-class subtraction, lookahead, the later `q` flag, malformed substitution and zero-length delimiters | Apply [XQuery 1.0 and XPath 2.0 Functions and Operators §7.6](https://www.w3.org/TR/2010/REC-xpath-functions-20101214/#string.match). Use null for XPath errors. |
 
+## Follow-up to the boundary checks
+
+- [Table 73 and rules 66–67](../../apps/boxic_feel/test/range_literal_test.exs)
+  now include the one-sided examples `range("[2..)")` and `range("(..2)")`.
+  Only an open delimiter permits omission. Explicit null remains distinct.
+- [FEEL function tests](../../apps/boxic_feel/test/type_inference_test.exs)
+  exercise overloaded signatures, named calls and nested scopes without
+  invoking registered callbacks. A runtime-dependent result such as the
+  duration subtype of a string argument can still resist static inference.
+- [Pattern tests](../../apps/boxic_feel/test/xpath_regex_test.exs) exercise
+  nested subtraction, non-ASCII classes, replacement references and
+  [XML name productions](https://www.w3.org/TR/REC-xml/#NT-NameStartChar).
+  The implementation translates to the host regex engine. These examples
+  do not prove equivalence across the entire XPath expression grammar.
+
 ## Remaining verification before a claim
 
 1. **Decision-table validity.** At `33d70d0`, `Document.validate/2` returned
@@ -95,11 +110,12 @@ all 22 passed.
    predicates and larger products still require separate evidence. A runtime
    conflict check only observes the inputs actually evaluated. The standard
    constrains models without prescribing a general static decision procedure.
-2. **Property representation.** For §§2.2.1–3, 6.2, 7.2, 8.2 and 10.2, compare
-   rendered shapes, service partitions, connectors and box placement against
-   the figures. Record required versus optional representations per property,
-   including repeated and imported references. HTML substring tests and
-   retained XML alone cannot show correct placement or readable labels.
+2. **Property representation.** The [property map](properties.md) and
+   [view tests](../../apps/boxic_dmn/test/view_test.exs) cover domains,
+   edge labels and navigation. A Chrome review at 860px and 390px found
+   clipping in the smaller view. The corrected sample showed complete
+   arrows and readable labels. Verify more combinations of service
+   partitions, imported references and nested boxes against the figures.
 3. **Language coverage.** For §§10.3.1–2, cross reference grammar alternatives
    and semantic table rows to positive and negative witnesses. Include
    higher-order return types, overloaded built-ins, date boundaries and
@@ -110,7 +126,8 @@ all 22 passed.
    distinguishing prefixes with Table 71's local-name example. The current
    [mapper](../../apps/boxic_dmn/lib/boxic/dmn/xml_data.ex) uses local names
    with [lexical prefixes for collisions](../../apps/boxic_dmn/test/xml_data_test.exs)
-   and caller-supplied type paths. Review this interpretation for §10.4
-   services. For §7.3.5 distinguish XML access to optional
+   and caller-supplied type paths. The tests include a typed context
+   supplied to a §10.4 service. Prefix retention only on collisions is
+   Boxic’s interpretation of the example. For §7.3.5 distinguish XML access to optional
    `importedValues` from execution of a selector in an external language.
    Record any unsupported selector separately from the optional function kinds.

@@ -159,6 +159,12 @@ including cross-document requirements, without fetching imports.
 Boxic.DMN.Document.validate(document, imports: %{"urn:rates" => rates_xml})
 ```
 
+For UNIQUE tables, validation can detect overlaps among unconditional
+rows and across explicitly listed literal input values. It also checks
+for defaults on tables known to cover the full domain. Enumeration stops
+at 1,024 combinations. Dynamic tests still need execution against actual
+inputs.
+
 A successful check returns `:ok`. For semantic errors the result is
 `{:error, diagnostics}`. Each diagnostic includes a code, clause and path
 starting with the document namespace. Use `load_xml/2` separately to

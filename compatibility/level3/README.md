@@ -5,10 +5,13 @@ and clauses 6–8 and 10. The [property and presentation map](properties.md) cov
 the creation and viewing interfaces. The runtime evidence below tests specific
 requirements. It does not establish full compliance with every applicable point.
 
+The [mandatory requirement index](mandatory.md) maps the audit rows to
+specification clauses, regression tests and open verification questions.
+
 ## Results on 2026-12-29
 
 The [original assessment](../audit-1.6/README.md) records the release
-behavior at `7465420`. The latest reports identify clean source `79e7a43`,
+behavior at `7465420`. The latest reports identify clean source `29f8bc4`,
 Elixir 1.20.0 and OTP 29. The package versions in
 the metadata still identify the previous releases. Use the source commit
 to reproduce these unreleased results.
@@ -40,7 +43,23 @@ two classes. The gate checks case identities and allowance categories.
 Tolerance remains a comparison convention, separate from decimal128
 conformance.
 
+The full umbrella run passed 984 checks, including one doctest. The FEEL
+package contributed 752, DMN 208 and the TCK runner 24. These counts are
+separate from the two result-node counts above.
+
 ## Native and derived evidence
+
+- The [22 boundary checks](check_mandatory.exs) now pass, including 14
+  counterexamples from the previous source. CI runs them alongside the
+  original probes. [XPath tests](../../apps/boxic_feel/test/xpath_regex_test.exs)
+  cover escaping, class subtraction, Unicode blocks, XML names and flags.
+  [Range tests](../../apps/boxic_feel/test/range_literal_test.exs) cover
+  signed endpoints, one-sided bounds, string conversion and membership.
+- [Service tests](../../apps/boxic_dmn/test/service_scope_test.exs) verify
+  the argument order and scope of imported types, including a local name
+  collision. [Instance data tests](../../apps/boxic_dmn/test/xml_data_test.exs)
+  pass an XML-derived context to a decision service and distinguish repeated
+  XML elements from colliding local names.
 
 - [Decimal checks](check_decimal.py) verify 128 logarithms, exponentials,
   square roots and fractional powers using Python Decimal at 100 digits
@@ -82,9 +101,10 @@ conformance.
   nested structural types, parameter contravariance and result covariance.
   [Function item tests](../../apps/boxic_dmn/test/function_item_test.exs)
   cover signature preservation and invocation. Result inference inspects
-  expression syntax without calling functions. Arbitrary dynamic return
-  types and some overloaded built-ins remain unverified. Host callbacks
-  are opaque to signature inspection.
+  expression syntax without calling functions. The [inference tests](../../apps/boxic_feel/test/type_inference_test.exs)
+  cover overloads, projections, iterators and captured values. Arbitrary
+  dynamic return types remain unverified. Host callbacks are opaque to
+  signature inspection.
 - The normalized executable writer has a different boundary. Its implemented
   TCK profile rejected 74 of 74 models at serialization preflight. Native
   writer tests exercise writable models and rejection of lossy conversions.
@@ -116,6 +136,7 @@ export MIX_ENV=test
 bash scripts/verify_tck_pin.sh
 mix test --timeout 240000
 mix run scripts/check_level3.exs
+mix run --no-compile compatibility/level3/check_mandatory.exs
 mix run --no-compile scripts/check_level3_documents.exs
 mix run --no-compile scripts/check_level3_adaptation.exs
 mix run --no-compile compatibility/audit-1.6/probes.exs > artifacts/native.tsv

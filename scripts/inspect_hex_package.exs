@@ -30,6 +30,13 @@ defmodule Boxic.InspectHexPackage do
       unless required in files, do: Mix.raise("#{app} package is missing #{required}")
     end)
 
+    if app == "boxic_feel" do
+      for asset <- ~w(Blocks.txt LICENSE) do
+        path = "lib/boxic/feel/unicode/" <> asset
+        unless path in files, do: Mix.raise("Missing Unicode asset #{path}")
+      end
+    end
+
     if app == "boxic_dmn" do
       Enum.each(
         ~w(CONFORMANCE.md CONSTRUCT_CAPABILITY_LEDGER.md
