@@ -89,6 +89,28 @@ defmodule Boxic.DMN16Test do
     assert {:ok, false} = Boxic.DMN.evaluate(current, "Result")
   end
 
+  test "a hit policy violation yields null locally or stops strict evaluation" do
+    rule = "<rule><outputEntry><text>1</text></outputEntry></rule>"
+    table = "<decisionTable><output/>#{rule}#{rule}</decisionTable>"
+
+    model =
+      load!(
+        boxed_decision(
+          "<list>#{table}<literalExpression><text>true</text></literalExpression></list>"
+        )
+      )
+
+    for {mode, expected} <- [lenient: [nil, true], strict: nil] do
+      assert {:ok, ^expected} =
+               Boxic.DMN.evaluate(model, "Result", %{},
+                 error_mode: mode,
+                 on_diagnostic: &send(self(), &1)
+               )
+
+      assert_received %{operation: :boxed_expression, code: :unique_hit_policy_violation}
+    end
+  end
+
   defp load!(body, definitions_attributes \\ "") do
     assert {:ok, model} = Boxic.DMN.load_xml(document(body, definitions_attributes))
     model
@@ -312,7 +334,10 @@ defmodule Boxic.DMN16Test do
           )
         )
 
-      assert {:error, {:type_error, :list}} = Boxic.DMN.evaluate(model, "Result")
+      assert {:ok, nil} =
+               Boxic.DMN.evaluate(model, "Result", %{}, on_diagnostic: &send(self(), &1))
+
+      assert_received %{operation: :boxed_expression, code: :type_error}
     end
   end
 
@@ -433,8 +458,10 @@ defmodule Boxic.DMN16Test do
     test "sums only the numeric outputs of a C+ decision table" do
       body = collect_sum(["1", ~S|"x"|, "2"])
 
-      assert {:error, :collect_aggregation_requires_numbers} =
-               Boxic.DMN.evaluate(load!(body), "Result")
+      assert {:ok, nil} =
+               Boxic.DMN.evaluate(load!(body), "Result", %{}, on_diagnostic: &send(self(), &1))
+
+      assert_received %{operation: :decision_table, code: :collect_aggregation_requires_numbers}
 
       assert {:ok, three} = Boxic.DMN.evaluate(b_feel_model(body), "Result")
       assert Decimal.equal?(three, number(3))

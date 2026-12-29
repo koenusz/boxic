@@ -183,9 +183,35 @@ defmodule Boxic.DMN.Evaluator do
 
   defp evaluate_expression(expression, context, model) do
     Boxic.FEEL.Semantics.with_profile(model.source_profile, fn ->
-      eval_box(expression, context, model)
+      eval_box(expression, context, model) |> recover_boxed_error()
     end)
   end
+
+  # §7.3.8 applies to semantic failures inside boxed expressions too.
+  # Preserve loader, missing host input and unsupported-language errors.
+  defp recover_boxed_error({:error, {code, _}})
+       when code in [
+              :type_error,
+              :missing_context_component,
+              :unique_hit_policy_violation,
+              :any_hit_policy_violation,
+              :duplicate_binding
+            ] do
+    Diagnostics.report(code, :boxed_expression)
+    {:ok, nil}
+  end
+
+  defp recover_boxed_error({:error, code})
+       when code in [
+              :collect_aggregation_requires_numbers,
+              :output_not_in_priority_values,
+              :invalid_output_priorities
+            ] do
+    Diagnostics.report(code, :decision_table)
+    {:ok, nil}
+  end
+
+  defp recover_boxed_error(result), do: result
 
   defp eval_box(
          %LiteralExpression{text: text, type_ref: type_ref, expression_language: language},
@@ -773,11 +799,10 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   # DMN 1.6 (10.3.2.9.4): when an expression is mandatorily converted to a target type but
-  # cannot be, the result is null. Only a failed type conversion is turned into null here;
-  # other failures, such as a missing context component, are still reported.
+  # cannot be, the result is null, including a missing required component.
   defp coerce_result(value, type, model) do
     case coerce_type(value, type, {model, :binding}) do
-      {:error, {:type_error, _type}} ->
+      {:error, {code, _}} when code in [:type_error, :missing_context_component] ->
         Diagnostics.report(:type_error, :result_binding)
         {:ok, nil}
 
@@ -995,9 +1020,10 @@ defmodule Boxic.DMN.Evaluator do
             end
 
           :error ->
-            if definition.id,
-              do: {:halt, {:ok, nil}},
-              else: {:halt, {:error, {:missing_context_component, component.name}}}
+            case model do
+              {_, :host} when not is_nil(definition.id) -> {:halt, {:ok, nil}}
+              _ -> {:halt, {:error, {:missing_context_component, component.name}}}
+            end
         end
       end)
     else
