@@ -100,7 +100,8 @@ defmodule Boxic.FEEL.Evaluator do
     with {:ok, value} <- eval(expr, context) do
       case value do
         list when is_list(list) ->
-          {:ok, Enum.map(list, fn item -> if is_map(item), do: Map.get(item, key), else: nil end)}
+          {:ok,
+           Enum.map(list, fn item -> if is_map(item), do: property_value(item, key), else: nil end)}
 
         map when is_map(map) ->
           result = property_value(map, key)
@@ -148,13 +149,24 @@ defmodule Boxic.FEEL.Evaluator do
   def eval({:range, start_inclusive, end_inclusive, start_ast, end_ast}, context) do
     with {:ok, start_value} <- eval(start_ast, context),
          {:ok, end_value} <- eval(end_ast, context) do
-      {:ok,
-       %Range{
-         start: start_value,
-         end: end_value,
-         start_inclusive: start_inclusive,
-         end_inclusive: end_inclusive
-       }}
+      if Semantics.kind(start_value) in [:number, :string, :date, :time, :date_time, :duration] and
+           Semantics.compare(start_value, end_value) in [:lt, :eq] do
+        {:ok,
+         %Range{
+           start: start_value,
+           end: end_value,
+           start_inclusive: start_inclusive,
+           end_inclusive: end_inclusive
+         }}
+      else
+        if BFEEL.enabled?(context) do
+          Diagnostics.report(:type_error, :range, :warning)
+          {:ok, BFEEL.default(:range)}
+        else
+          Diagnostics.report(:type_error, :range)
+          {:ok, nil}
+        end
+      end
     end
   end
 
@@ -679,8 +691,13 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
-  defp apply_function({:builtin, "sort"}, [values, comparator]) when is_list(values) do
-    sort_with_comparator(values, comparator)
+  defp apply_function({:builtin, "sort"}, [values, comparator]) when not is_nil(values) do
+    case comparator do
+      %Function{params: [_, _]} -> sort_with_comparator(List.wrap(values), comparator)
+      {:builtin, _} -> sort_with_comparator(List.wrap(values), comparator)
+      {:external_function, _} -> sort_with_comparator(List.wrap(values), comparator)
+      _ -> {:error, error(:type_error, "sort expects a two-argument comparator")}
+    end
   end
 
   defp apply_function({:builtin, "list_replace"}, [list, matcher, new_item])
@@ -758,6 +775,9 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp apply_range_function([{:named_arg, "from", value}], context),
     do: apply_range_function([value], context)
+
+  defp apply_range_function([[source]], context) when is_binary(source),
+    do: apply_range_function([source], context)
 
   defp apply_range_function([source], _context) when is_binary(source) do
     case Range.parse_literal(source) do
@@ -1168,6 +1188,14 @@ defmodule Boxic.FEEL.Evaluator do
       {:ok, true} -> {:ok, true}
       {:ok, results} -> {:ok, equality_any(results)}
       {:error, %Error{} = error} -> {:error, error}
+    end
+  end
+
+  defp evaluate_in(value, {:range, _, _, _, _} = ast, context) do
+    case eval(ast, context) do
+      {:ok, nil} -> {:ok, nil}
+      {:ok, range} -> {:ok, range_contains?(range, value)}
+      error -> error
     end
   end
 

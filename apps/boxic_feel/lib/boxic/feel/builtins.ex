@@ -111,11 +111,7 @@ defmodule Boxic.FEEL.Builtins do
     with {:ok, normalized_args} <- normalize_args(name, args) do
       case invoke_normalized(name, normalized_args) do
         {:error, _error} = original ->
-          coerced_args =
-            Enum.map(normalized_args, fn
-              [value] -> value
-              value -> value
-            end)
+          coerced_args = coerce_arguments(name, normalized_args)
 
           if coerced_args == normalized_args,
             do: original,
@@ -129,6 +125,32 @@ defmodule Boxic.FEEL.Builtins do
   rescue
     _ -> {:error, err(:evaluation_error, "built-in invocation failed")}
   end
+
+  # §10.3.2.9.4 applies conversions per parameter after direct overloads
+  # have been tried. Never unwrap the list itself while converting an index
+  # or a delimiter, or alter a list supplied as an Any-valued item.
+  defp coerce_arguments(name, lists) when name in ~w(concatenate union),
+    do: Enum.map(lists, &as_list/1)
+
+  defp coerce_arguments(name, [list | rest])
+       when name in ~w(append list_contains index_of count reverse distinct_values flatten context context_merge),
+       do: [as_list(list) | rest]
+
+  defp coerce_arguments(name, [list, position | rest])
+       when name in ~w(insert_before list_replace remove string_join),
+       do: [as_list(list), scalar(position) | rest]
+
+  defp coerce_arguments(name, [list | rest]) when name in ~w(string_join sublist),
+    do: [as_list(list) | Enum.map(rest, &scalar/1)]
+
+  defp coerce_arguments("context_put", [context, key, value]), do: [scalar(context), key, value]
+  defp coerce_arguments(_, args), do: Enum.map(args, &scalar/1)
+
+  defp as_list(value) when is_list(value) or is_nil(value), do: value
+  defp as_list(value), do: [value]
+
+  defp scalar([value]), do: value
+  defp scalar(value), do: value
 
   # FEEL numbers are finite. Decimal reports an overflow, such as in sum([9e6144, 9e6144]),
   # as an infinity, which is null.
@@ -817,6 +839,7 @@ defmodule Boxic.FEEL.Builtins do
   defp new_time(hour, minute, second, offset) do
     with {:ok, hour} <- decimal_to_integer(hour),
          {:ok, minute} <- decimal_to_integer(minute),
+         {:ok, second} <- decimal_to_integer(second),
          {:ok, zone} <- time_zone(offset),
          {:ok, time} <- FeelTime.new(hour, minute, second, zone) do
       {:ok, time}
