@@ -452,17 +452,16 @@ defmodule Boxic.FEEL.Parser do
     parse_postfix_tail({:descendant, base, key}, rest)
   end
 
-  defp parse_postfix_tail(base, [:lbracket]), do: {:ok, base, [:lbracket]}
+  # Rule 11 also uses "[" to close an open interval. Consume it here only
+  # when a complete postfix filter follows. Otherwise the enclosing range
+  # parser owns the delimiter, regardless of how its endpoint was expressed.
+  defp parse_postfix_tail(base, [:lbracket | rest] = tokens) do
+    case parse_expression(rest) do
+      {:ok, predicate, [:rbracket | rest2]} ->
+        parse_postfix_tail({:filter, base, predicate}, rest2)
 
-  defp parse_postfix_tail(base, [:lbracket, operator | _] = rest)
-       when operator in [:eq, :neq, :gt, :gte, :lt, :lte],
-       do: {:ok, base, rest}
-
-  defp parse_postfix_tail(base, [:lbracket | rest]) do
-    with {:ok, predicate, [:rbracket | rest2]} <- parse_expression(rest) do
-      parse_postfix_tail({:filter, base, predicate}, rest2)
-    else
-      _ -> {:error, error(:invalid_syntax, "invalid bracket filter")}
+      _ ->
+        {:ok, base, tokens}
     end
   end
 
@@ -645,22 +644,6 @@ defmodule Boxic.FEEL.Parser do
         [:rparen | rest2] -> {:ok, expr, rest2}
         _ -> {:error, error(:invalid_syntax, "missing closing parenthesis")}
       end
-    end
-  end
-
-  defp parse_range_rest(start_inclusive, start_ast, [token, :lbracket | rest]) do
-    case token do
-      {:number, value} ->
-        {:ok, {:range, start_inclusive, false, start_ast, {:literal, value}}, rest}
-
-      {:string, value} ->
-        {:ok, {:range, start_inclusive, false, start_ast, {:literal, value}}, rest}
-
-      {:identifier, value} ->
-        {:ok, {:range, start_inclusive, false, start_ast, {:identifier, value}}, rest}
-
-      _ ->
-        {:error, error(:invalid_syntax, "invalid range end delimiter")}
     end
   end
 

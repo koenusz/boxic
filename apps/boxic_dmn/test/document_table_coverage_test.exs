@@ -142,7 +142,7 @@ defmodule Boxic.DMN.DocumentTableCoverageTest do
   end
 
   test "disconnected domains and alternate brackets keep excluded points out of the proof" do
-    inputs = [{"x", "(-5..-1), [1..3["}]
+    inputs = [{"x", "]-5..-1[, [1..3["}]
 
     assert {:error, [%{code: :default_on_complete_table}]} =
              validate(inputs, [["&lt; -1"], ["&gt;= 1"]], default: true)
