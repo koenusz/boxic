@@ -1,0 +1,64 @@
+defmodule Boxic.FEEL.ConformanceRegressionTest do
+  use ExUnit.Case, async: true
+  alias Boxic.FEEL
+
+  test "Table 76 named list calls preserve their positional results" do
+    for dialect <- [:feel, :b_feel],
+        {name, expected} <- [{"sum", 4}, {"mean", 2}, {"count", 2}, {"min", 1}, {"max", 3}] do
+      assert {:ok, result} = FEEL.evaluate("#{name}(list: [1,3])", %{}, dialect: dialect)
+      assert Decimal.equal?(result, expected)
+      assert {:ok, ^result} = FEEL.evaluate("#{name}([1,3])", %{}, dialect: dialect)
+    end
+  end
+
+  test "B-FEEL filters named numeric lists after binding" do
+    for name <- ~w(sum mean median mode product stddev) do
+      assert {:ok, expected} = FEEL.evaluate("#{name}([1,1,3])", %{}, dialect: :b_feel)
+
+      assert {:ok, ^expected} =
+               FEEL.evaluate(~s|#{name}(list: [1,1,"bad",3])|, %{}, dialect: :b_feel)
+    end
+
+    assert {:ok, nil} = FEEL.evaluate("sum(list: [])")
+    assert {:ok, %Decimal{coef: 0}} = FEEL.evaluate("sum(list: [])", %{}, dialect: :b_feel)
+    assert {:error, %FEEL.Error{code: :arity_error}} = FEEL.evaluate("sum(other: [1])")
+    assert {:error, %FEEL.Error{code: :arity_error}} = FEEL.evaluate("sum(list: [1],list: [2])")
+  end
+
+  test "Table 64 omitted named parameters bind null and shadow the closure" do
+    for dialect <- [:feel, :b_feel] do
+      assert {:ok, [nil, %Decimal{coef: 4}, nil]} =
+               FEEL.evaluate("(function(x,y,z) [x,y,z])(y: 4)", %{"x" => 1}, dialect: dialect)
+    end
+
+    for args <- ["4", "w: 4", "x: 4,x: 5"] do
+      assert {:error, %FEEL.Error{code: :arity_error}} =
+               FEEL.evaluate("(function(x,y) x)(#{args})")
+    end
+  end
+
+  test "Table 50 quantifies over each combination of bindings" do
+    for dialect <- [:feel, :b_feel],
+        {expression, expected} <- [
+          {"some i in [1,2], j in [3,4] satisfies i+j = 5", true},
+          {"every i in [1,2], j in [3,4] satisfies i+j < 6", false},
+          {"every i in [1,2], j in [i,i+1], k in [j] satisfies k >= i", true},
+          {"some i in [1,2], j in [] satisfies true", false},
+          {"every i in [1,2], j in [] satisfies false", true}
+        ] do
+      assert {:ok, ^expected} = FEEL.evaluate(expression, %{}, dialect: dialect)
+    end
+
+    assert {:error, %FEEL.Error{code: :invalid_syntax}} =
+             FEEL.evaluate("some i in [1], satisfies true")
+  end
+
+  test "Table 75 indexes Unicode code points including combining characters" do
+    for dialect <- [:feel, :b_feel] do
+      ctx = %{"s" => "e\u0301👋🏽"}
+      assert {:ok, %Decimal{coef: 4}} = FEEL.evaluate("string length(s)", ctx, dialect: dialect)
+      assert {:ok, "\u0301"} = FEEL.evaluate("substring(s, 2, 1)", ctx, dialect: dialect)
+      assert {:ok, "🏽"} = FEEL.evaluate("substring(s, -1)", ctx, dialect: dialect)
+    end
+  end
+end

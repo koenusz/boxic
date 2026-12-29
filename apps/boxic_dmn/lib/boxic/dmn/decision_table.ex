@@ -30,7 +30,7 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   defp reduce_hit_policy(table, _rules, [], context)
-       when table.hit_policy in ~w(UNIQUE FIRST ANY PRIORITY COLLECT),
+       when table.hit_policy in ~w(UNIQUE FIRST ANY PRIORITY COLLECT RULE_ORDER OUTPUT_ORDER),
        do: evaluate_default_outputs(table.outputs, context)
 
   defp reduce_hit_policy(%DecisionTable{hit_policy: "UNIQUE"}, rules, results, _context) do

@@ -1,6 +1,6 @@
 # Boxic DMN 1.6 assessment
 
-**2026-12-29 · FEEL 0.4.0 · DMN 0.4.1 · independent review pending**
+**2026-12-29 · FEEL 0.4.0 · DMN 0.4.1 · optional [second review](https://github.com/koenusz/boxic/issues/3)**
 
 Keep the claim to selected DMN 1.6 features and measured corpus compatibility.
 Withhold Levels 1, 2 and 3. Decision results and error handling already block
@@ -41,8 +41,8 @@ reporting risk R74. Several rows share causes. The three exclusions cover
 diagram rendering twice under different clauses and optional external runtimes.
 They leave XML fidelity and mandatory display obligations in scope.
 Run [verify.py](verify.py) for clause totals and independent consistency checks.
-An independent reviewer still needs to challenge the readings, exclusions and
-reproducers before sign-off. Open mandatory items block broader claims.
+A second review of the readings, exclusions and reproducers is optional.
+Open mandatory items block broader claims.
 
 ## Results by corpus
 

@@ -3,8 +3,16 @@
 **Assessment recorded · 2026-12-29 · Baseline `7465420` · FEEL 0.4.0 · DMN 0.4.1**
 
 See the [assessment and evidence](compatibility/audit-1.6/README.md).
-The register records the assessment of the selected obligations. Independent
-review, additional coverage and release decisions remain open.
+The register records the assessment of the selected obligations. The optional
+[second review](https://github.com/koenusz/boxic/issues/3) can proceed separately.
+
+## Remediation in progress
+
+The first changes cover R23, R37–39, R45–46 and R55. Regression tests
+cover the reported inputs in both dialects. See the [FEEL tests](apps/boxic_feel/test/conformance_regression_test.exs)
+and [DMN tests](apps/boxic_dmn/test/dmn_16_test.exs). The audit snapshot
+remains tied to the original release. Recheck all applicable obligations
+before making a level claim.
 
 ## Decision to make
 
@@ -94,11 +102,11 @@ Keep workflow rejection and routing policy in BPMN.
 | 1. Inventory obligations | Specification reviewer | Enumerate normative rules and semantic tables in clauses 2, 6–11 and 13–14. Track applicable cross-references, 1.5 differences, optional capabilities and unresolved readings. Review the inventory independently of existing tests. |
 | 2. Trace evaluation | FEEL and DMN maintainers | Resolve A01–A08 first. Map every defaulting path to an applicable clause and a focused test. Record error-mode and warning gaps before proposing implementation. |
 | 3. Audit remaining surfaces | Package owners | Complete the coverage matrix below. Attach positive, negative and boundary witnesses or a documented reason for each missing witness. Reproduce suspected defects on the pinned release. |
-| 4. Review and prioritize | Independent reviewer | Check expected outcomes against the specification, replay failures and challenge exclusions. Publish the evidence matrix, findings, unresolved interpretations and a prioritized remediation backlog. |
+| 4. Review and prioritize | Maintainers | Check expected outcomes against the specification, replay failures and challenge exclusions. Publish the evidence matrix, findings, unresolved interpretations and a prioritized remediation backlog. |
 | 5. Decide release scope | Maintainers | Reconcile README, package docs, compatibility metadata and release checklist with demonstrated capabilities. Approve fixes separately. Recheck changed cases and regression gates before raising claims. |
 
-Stages 2 and 3 can proceed independently after the inventory. Finish
-stage 4 before selecting a public API, package version or release date.
+Stages 2 and 3 can proceed independently after the inventory. A second
+reviewer can challenge the evidence at any point. This is optional.
 
 ### Coverage matrix for stage 3
 

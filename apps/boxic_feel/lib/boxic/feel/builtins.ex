@@ -141,7 +141,7 @@ defmodule Boxic.FEEL.Builtins do
   defp invoke_normalized(name, args) do
     case {name, args} do
       {"string_length", [value]} when is_binary(value) ->
-        {:ok, Decimal.new(String.length(value))}
+        {:ok, Decimal.new(length(String.to_charlist(value)))}
 
       {"upper_case", [value]} when is_binary(value) ->
         {:ok, String.upcase(value)}
@@ -659,6 +659,11 @@ defmodule Boxic.FEEL.Builtins do
     "even" => ["number"],
     "odd" => ["number"],
     "modulo" => ["dividend", "divisor"],
+    "count" => ["list"],
+    "sum" => ["list"],
+    "mean" => ["list"],
+    "min" => ["list"],
+    "max" => ["list"],
     "product" => ["list"],
     "median" => ["list"],
     "mode" => ["list"],
@@ -701,7 +706,8 @@ defmodule Boxic.FEEL.Builtins do
 
       parameters = Enum.find(signatures, fn signature -> names -- signature == [] end)
 
-      if (parameters && length(names) == length(Enum.uniq(names))) and not invalid_context_key? do
+      if parameters != nil and length(names) == length(Enum.uniq(names)) and
+           not invalid_context_key? do
         values_by_name = Map.new(entries)
         values = Enum.map(parameters, &Map.get(values_by_name, &1, :missing))
 
@@ -856,11 +862,11 @@ defmodule Boxic.FEEL.Builtins do
   defp substring(value, start, length) do
     start_position = decimal_truncate(start)
 
-    index =
-      if start_position > 0, do: start_position - 1, else: String.length(value) + start_position
-
-    count = if length, do: max(decimal_truncate(length), 0), else: String.length(value)
-    String.slice(value, max(index, 0), count)
+    codepoints = String.to_charlist(value)
+    size = length(codepoints)
+    index = if start_position > 0, do: start_position - 1, else: size + start_position
+    count = if length, do: max(decimal_truncate(length), 0), else: size
+    codepoints |> Enum.slice(max(index, 0), count) |> List.to_string()
   end
 
   defp round_at_scale(value, scale, mode) do

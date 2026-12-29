@@ -57,8 +57,8 @@ defmodule Boxic.FEEL.Parser do
   defp parse_for_bindings(bindings, rest), do: {:ok, bindings, rest}
 
   defp parse_quantifier([kind, {:identifier, var}, :in | rest]) when kind in [:some, :every] do
-    with {:ok, source, [:satisfies | rest2]} <- parse_expression(rest),
-         {:ok, predicate, rest3} <- parse_expression(rest2) do
+    with {:ok, source, rest2} <- parse_expression(rest),
+         {:ok, predicate, rest3} <- parse_quantifier_tail(kind, rest2) do
       {:ok, {:quantifier, kind, var, source, predicate}, rest3}
     else
       _ -> {:error, error(:invalid_syntax, "invalid quantifier expression")}
@@ -67,6 +67,12 @@ defmodule Boxic.FEEL.Parser do
 
   defp parse_quantifier(_tokens),
     do: {:error, error(:invalid_syntax, "invalid quantifier expression")}
+
+  # Table 50 combines every binding with the same operator. Nesting preserves
+  # the existing AST and makes earlier variables visible to later sources.
+  defp parse_quantifier_tail(kind, [:comma | rest]), do: parse_quantifier([kind | rest])
+  defp parse_quantifier_tail(_kind, [:satisfies | rest]), do: parse_expression(rest)
+  defp parse_quantifier_tail(_kind, _tokens), do: :error
 
   defp parse_function([:function, :lparen | rest]) do
     with {:ok, params, [:rparen | rest2]} <- parse_param_list(rest),

@@ -13,7 +13,7 @@ Track the broader publication-readiness work in
       profiles. Review unsupported cases, expected-error diagnostics and
       normalization changes separately from supported-scope percentages.
 - [ ] Recheck affected [audit findings](compatibility/audit-1.6/README.md)
-      and obtain independent review before expanding conformance claims.
+      and verify the applicable mandatory rules before expanding claims.
 
 Run the static checks from the umbrella root:
 

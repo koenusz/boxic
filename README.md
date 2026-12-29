@@ -353,7 +353,7 @@ policies, invalid aggregations, and invalid decision-service references.
 
 ## Testing and compliance
 
-The [DMN 1.6 audit](compatibility/audit-1.6/README.md) records known gaps
+The [DMN 1.6 audit](compatibility/audit-1.6/README.md) records release-specific gaps
 in named FEEL calls, B-FEEL recovery, table evaluation, validation, imports
 and export. Boxic makes no DMN conformance level claim.
 

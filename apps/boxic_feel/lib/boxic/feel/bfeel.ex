@@ -122,6 +122,11 @@ defmodule Boxic.FEEL.BFEEL do
     if semantic?(error), do: {:ok, default(type)}, else: {:error, error}
   end
 
+  defp numeric_only(name, [{:named_arg, "list", list}])
+       when name in @numeric_aggregates and is_list(list) do
+    [{:named_arg, "list", Enum.filter(list, &number?/1)}]
+  end
+
   defp numeric_only(name, args) when name in @numeric_aggregates do
     cond do
       Enum.any?(args, &match?({:named_arg, _, _}, &1)) -> args

@@ -662,8 +662,16 @@ defmodule Boxic.FEEL.Evaluator do
         {:halt, :error}
     end)
     |> case do
-      {:ok, bound, []} -> {:ok, Enum.map(names, &Map.fetch!(bound, &1))}
-      _ -> :error
+      {:ok, bound, []} ->
+        {:ok, Enum.map(names, &Map.fetch!(bound, &1))}
+
+      {:ok, bound, _remaining} when args != [] ->
+        if Enum.all?(args, &match?({:named_arg, _, _}, &1)),
+          do: {:ok, Enum.map(names, &Map.get(bound, &1))},
+          else: :error
+
+      _ ->
+        :error
     end
   end
 

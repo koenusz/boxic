@@ -6,6 +6,26 @@ defmodule Boxic.DMN16Test do
   @feel_14 "https://www.omg.org/spec/DMN/20211108/FEEL/"
   @b_feel_16 "https://www.omg.org/spec/DMN/20240513/B-FEEL/"
 
+  test "ordered hit policies use the default or null when no rules match" do
+    for language <- [@feel_16, @b_feel_16],
+        policy <- ["RULE ORDER", "OUTPUT ORDER"],
+        {fallback, expected} <- [
+          {"", nil},
+          {"<defaultOutputEntry><text>2</text></defaultOutputEntry>", Decimal.new(2)}
+        ] do
+      table = """
+      <decisionTable hitPolicy="#{policy}">
+        <input><inputExpression><text>1</text></inputExpression></input>
+        <output><outputValues><text>2,1</text></outputValues>#{fallback}</output>
+        <rule><inputEntry><text>3</text></inputEntry><outputEntry><text>1</text></outputEntry></rule>
+      </decisionTable>
+      """
+
+      model = load!(boxed_decision(table), ~s| expressionLanguage="#{language}"|)
+      assert {:ok, ^expected} = Boxic.DMN.evaluate(model, "Result")
+    end
+  end
+
   defp load!(body, definitions_attributes \\ "") do
     assert {:ok, model} = Boxic.DMN.load_xml(document(body, definitions_attributes))
     model

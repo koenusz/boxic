@@ -5,6 +5,11 @@ All notable changes to `boxic_dmn` will be documented in this file.
 The project follows Semantic Versioning. While the package is below version
 1.0.0, breaking changes increment the minor version.
 
+## Unreleased
+
+- Return the declared default or null when no rules match a RULE ORDER
+  or OUTPUT ORDER decision table.
+
 ## 0.4.1 - 2026-12-29
 
 - Export DMN 1.6 XML without changing the model namespace or B-FEEL declarations.
