@@ -1156,23 +1156,34 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp decimal_power(%Decimal{} = base, %Decimal{} = exponent) do
     finite_number(fn ->
-      case decimal_integer(exponent) do
-        {:ok, integer} when integer < 0 ->
-          reciprocal_power(base, -integer)
-
-        {:ok, integer} ->
-          decimal_integer_power(base, integer)
-
-        :error ->
-          if Decimal.equal?(exponent, Decimal.new("0.5")),
-            do: Decimal.sqrt(base),
-            else: decimal_float_power(base, exponent)
+      if Decimal.compare(Decimal.abs(exponent), 999_999_999) != :gt do
+        bounded_power(base, exponent)
       end
     end)
   end
 
   defp decimal_power(_left, _right),
     do: {:error, error(:type_error, "exponentiation requires numbers")}
+
+  defp bounded_power(base, exponent) do
+    case decimal_integer(exponent) do
+      {:ok, integer} when integer < 0 ->
+        Boxic.FEEL.Numeric.rounded(fn -> reciprocal_power(base, -integer) end)
+
+      {:ok, integer} ->
+        Boxic.FEEL.Numeric.rounded(fn ->
+          case decimal_integer_power(base, integer) do
+            %Decimal{coef: 0} when base.coef != 0 -> nil
+            value -> value
+          end
+        end)
+
+      :error ->
+        if Decimal.equal?(exponent, Decimal.new("0.5")),
+          do: Decimal.sqrt(base),
+          else: Boxic.FEEL.Numeric.fractional_power(base, exponent)
+    end
+  end
 
   defp reciprocal_power(base, exponent) do
     powered = decimal_integer_power(base, exponent)
@@ -1204,31 +1215,6 @@ defmodule Boxic.FEEL.Evaluator do
         squared = decimal_mult(base, base)
         if finite?(squared), do: decimal_integer_power(squared, remaining, acc)
     end
-  end
-
-  # A power with a fractional exponent is computed with floating-point numbers, so it is
-  # null where they cannot represent the base, the exponent, or the result, and where the
-  # result is not a real number: a negative base, or zero to a negative power.
-  defp decimal_float_power(base, exponent) do
-    with {:ok, float_base} <- decimal_to_float(base),
-         {:ok, float_exponent} <- decimal_to_float(exponent),
-         {:ok, result} <- float_pow(float_base, float_exponent) do
-      Decimal.from_float(result)
-    else
-      :error -> nil
-    end
-  end
-
-  defp decimal_to_float(value) do
-    {:ok, Decimal.to_float(value)}
-  rescue
-    _ in [Decimal.Error, ArgumentError] -> :error
-  end
-
-  defp float_pow(base, exponent) do
-    {:ok, :math.pow(base, exponent)}
-  rescue
-    ArithmeticError -> :error
   end
 
   defp decimal_integer(value) do

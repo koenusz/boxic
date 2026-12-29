@@ -388,11 +388,11 @@ defmodule Boxic.FEEL.Builtins do
         decimal_sqrt(value)
 
       {"exp", [%Decimal{} = value]} ->
-        decimal_float_function(value, &:math.exp/1, 8)
+        decimal_transcendental(Boxic.FEEL.Numeric.exp(value))
 
       {"log", [%Decimal{} = value]} ->
         if Decimal.compare(value, Decimal.new(0)) == :gt,
-          do: decimal_float_function(value, &:math.log/1, 8),
+          do: decimal_transcendental(Boxic.FEEL.Numeric.log(value)),
           else: {:error, err(:type_error, "value outside function domain")}
 
       {"even", [%Decimal{} = value]} ->
@@ -594,14 +594,13 @@ defmodule Boxic.FEEL.Builtins do
     end
   end
 
-  defp decimal_float_function(value, function) do
-    {:ok, value |> Decimal.to_float() |> function.() |> Decimal.from_float()}
-  end
+  defp decimal_transcendental(nil),
+    do: {:error, err(:evaluation_error, "number outside decimal range")}
 
-  defp decimal_float_function(value, function, scale) do
-    with {:ok, result} <- decimal_float_function(value, function) do
-      {:ok, Decimal.round(result, scale, :half_even)}
-    end
+  defp decimal_transcendental(value) do
+    if Semantics.legacy_profile?(),
+      do: {:ok, Decimal.round(value, 8, :half_even)},
+      else: {:ok, value}
   end
 
   defp decimal_modulo(dividend, divisor) do

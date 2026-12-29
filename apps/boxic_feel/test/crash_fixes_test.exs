@@ -247,22 +247,39 @@ defmodule Boxic.FEEL.CrashFixesTest do
     end
   end
 
-  describe "exponentiation that is not a real number" do
+  describe "exponentiation in the decimal128 domain" do
     test "is null rather than raising" do
       for expression <- [
             "(-8) ** (1/3)",
             "(-1) ** 0.5",
             "0 ** -0.5",
-            "10 ** 308.5",
-            "1.5 ** 2000.5",
-            "1e300 ** 1.5",
-            "1e400 ** 0.5",
-            "1 ** 1e-400",
-            "(1e-400) ** 0.5",
             "1e6144 ** 1.5",
-            "2 ** 1e-6000"
+            "1 ** 1000000000",
+            "1 ** -1000000000",
+            "10 ** -6177"
           ] do
         assert {:ok, nil} == evaluate(expression), expression
+      end
+    end
+
+    test "representable decimal powers and transcendental functions preserve precision" do
+      for {expression, expected} <- [
+            {"10 ** 308.5", "3.162277660168379331998893544432719E+308"},
+            {"1.5 ** 2000.5", "1.864505809496509943188179839863903E+352"},
+            {"1e300 ** 1.5", "1e450"},
+            {"10 ** -6176", "1e-6176"},
+            {"1e400 ** 0.5", "1e200"},
+            {"(1e-400) ** 0.5", "1e-200"},
+            {"1 ** 1e-400", "1"},
+            {"2 ** 1e-6000", "1"},
+            {"log(4)", "1.386294361119890618834464242916353"},
+            {"exp(4)", "54.59815003314423907811026120286088"},
+            {"exp(-1)", "0.3678794411714423215955237701614609"},
+            {"log(1e-6143)", "-14144.78022626242263692252150612605"},
+            {"exp(1000)", "1.970071114017046993888879352243323E+434"}
+          ] do
+        assert {:ok, result} = evaluate(expression)
+        assert Decimal.equal?(result, Decimal.new(expected)), inspect({expression, result})
       end
     end
 

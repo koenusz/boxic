@@ -36,12 +36,25 @@ differences =
       do: {c.group, c.id, c.expected, actual}
 
 IO.puts("Differences #{inspect(differences)}")
-%{passed: 3541, failed: 2, unsupported: 18} = counts
+%{passed: 3536, failed: 7, unsupported: 18} = counts
 
 true =
   Enum.all?(results, &(&1.status != :unsupported or &1.case.group == "0076-feel-external-java"))
 
+# Reference values computed separately with Python decimal at precision 34.
+exp4 = Decimal.new("54.59815003314423907811026120286088")
+exp_minus_one = Decimal.new("0.3678794411714423215955237701614609")
+log4 = Decimal.new("1.386294361119890618834464242916353")
+exp4_old = Decimal.new("54.59815003")
+exp_minus_one_old = Decimal.new("0.36787944")
+log4_old = Decimal.new("1.38629436")
+
 [
+  {"0052-feel-exp-function", "001", ^exp4_old, ^exp4},
+  {"0052-feel-exp-function", "002", ^exp_minus_one_old, ^exp_minus_one},
+  {"0052-feel-exp-function", "006", ^exp4_old, ^exp4},
+  {"0053-feel-log-function", "001", ^log4_old, ^log4},
+  {"0053-feel-log-function", "006", ^log4_old, ^log4},
   {"0068-feel-equality", "datetime_003_a", true, false},
   {"0068-feel-equality", "time_005", true, false}
 ] = Enum.sort(differences)
