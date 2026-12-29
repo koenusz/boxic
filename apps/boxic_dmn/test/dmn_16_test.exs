@@ -57,11 +57,32 @@ defmodule Boxic.DMN16Test do
       xml = document(literal_decision("1"), "")
       assert :ok = Boxic.DMN.validate_xml_schema(xml)
       assert {:ok, model} = Boxic.DMN.load_xml(xml)
-      assert {:error, [%{code: :dmn_version_mismatch} | _]} = Boxic.DMN.encode_xml(model)
+      assert {:ok, encoded} = Boxic.DMN.encode_xml(model)
+      assert encoded =~ @model_16
+      assert :ok = Boxic.DMN.validate_xml_schema(encoded)
+
+      assert {:error, [%{code: :dmn_version_mismatch} | _]} =
+               Boxic.DMN.encode_xml(model, target_version: "1.5")
+
       invalid = String.replace(xml, ~s( namespace="urn:model"), "")
 
       assert {:error, [%{code: :xml_schema_invalid, specification: "DMN 1.6"}]} =
                Boxic.DMN.load_xml(invalid)
+    end
+
+    test "preserves B-FEEL inheritance and local FEEL overrides during export" do
+      for language <- [nil, @feel_16] do
+        model =
+          load!(literal_decision("sum([])", language), ~s( expressionLanguage="#{@b_feel_16}"))
+
+        assert {:ok, expected} = Boxic.DMN.evaluate(model, "Result")
+        assert {:ok, xml} = Boxic.DMN.encode_xml(model, format: :compact)
+        assert {:ok, reloaded} = Boxic.DMN.load_xml(xml)
+        assert reloaded.definitions.expression_language == @b_feel_16
+        assert reloaded.decisions["dec"].expression.expression_language == language
+        assert {:ok, ^expected} = Boxic.DMN.evaluate(reloaded, "Result")
+        assert {:ok, ^xml} = Boxic.DMN.encode_xml(reloaded, format: :compact)
+      end
     end
 
     test "load, validate and evaluate under the 1.6 model namespace" do
@@ -121,6 +142,9 @@ defmodule Boxic.DMN16Test do
         #{literal_decision("1")}
         """)
 
+      assert {:ok, xml} = Boxic.DMN.encode_xml(model)
+      assert {:ok, reloaded} = Boxic.DMN.load_xml(xml)
+      assert model.item_definitions == reloaded.item_definitions
       age = model.item_definitions["Age"]
       assert age.allowed_values == "[0..150]"
       assert age.type_constraint == "value = floor(value)"

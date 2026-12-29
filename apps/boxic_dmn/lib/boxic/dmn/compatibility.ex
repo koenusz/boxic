@@ -3,11 +3,12 @@ defmodule Boxic.DMN.Compatibility do
   The DMN compatibility profile supported by this Boxic release.
 
   Boxic loads and evaluates DMN 1.5 and selected DMN 1.6 constructs.
-  XML encoding targets DMN 1.5. Inspection remains tolerant of
+  XML encoding preserves the source version by default. Inspection remains tolerant of
   older and namespace-less documents, but compatibility with those profiles is
   not part of the executable contract.
   """
 
+  @dmn_1_6_model_namespace "https://www.omg.org/spec/DMN/20240513/MODEL/"
   @dmn_1_5_model_namespace "https://www.omg.org/spec/DMN/20230324/MODEL/"
   @dmn_1_4_model_namespace "https://www.omg.org/spec/DMN/20211108/MODEL/"
   @dmn_1_3_model_namespace "https://www.omg.org/spec/DMN/20191111/MODEL/"
@@ -36,7 +37,11 @@ defmodule Boxic.DMN.Compatibility do
   def specification(:dmn_1_6), do: "DMN 1.6"
   def specification(_), do: "DMN 1.5"
 
-  @doc "Returns the DMN profile emitted by this release."
+  @doc false
+  def model_namespace(:dmn_1_6), do: @dmn_1_6_model_namespace
+  def model_namespace(:dmn_1_5), do: @dmn_1_5_model_namespace
+
+  @doc "Returns the baseline DMN 1.5 profile used by the TCK corpus."
   @spec pinned_profile() :: profile()
   def pinned_profile do
     %{
@@ -54,7 +59,7 @@ defmodule Boxic.DMN.Compatibility do
 
   @doc "Classifies the namespace used by a loaded definitions element."
   @spec source_profile(String.t() | nil) :: source_profile()
-  def source_profile("https://www.omg.org/spec/DMN/20240513/MODEL/"), do: :dmn_1_6
+  def source_profile(@dmn_1_6_model_namespace), do: :dmn_1_6
   def source_profile(nil), do: :unqualified
   def source_profile(""), do: :unqualified
   def source_profile(@dmn_1_5_model_namespace), do: :dmn_1_5

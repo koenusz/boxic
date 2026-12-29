@@ -29,6 +29,30 @@ defmodule Boxic.DMN.NativeInterchangeCorpusTest do
     end
   end
 
+  test "standalone 1.5 models upgrade only on request and round-trip as 1.6" do
+    for {filename, evaluation} <- @writable do
+      assert {:ok, model} = Boxic.DMN.load_file(Path.join(@fixture_dir, filename))
+      assert {:ok, original} = Boxic.DMN.encode_xml(model)
+      assert original =~ "20230324/MODEL/"
+      assert :ok = Boxic.DMN.validate_serializable(model, target_version: "1.6")
+      assert {:ok, xml} = Boxic.DMN.encode_xml(model, target_version: "1.6")
+      assert :ok = Boxic.DMN.validate_xml_schema(xml)
+      assert {:ok, %{source_profile: :dmn_1_6} = reloaded} = Boxic.DMN.load_xml(xml)
+      assert :ok = Boxic.DMN.validate(reloaded, for: :serialization)
+      assert {:ok, ^xml} = Boxic.DMN.encode_xml(reloaded)
+      assert evaluate(model, evaluation) == evaluate(reloaded, evaluation)
+    end
+  end
+
+  test "rejects unsupported targets and upgrades that would leave incompatible imports" do
+    assert {:ok, model} = Boxic.DMN.load_file(Path.join(@fixture_dir, "../imports/main.dmn"))
+    assert {:error, errors} = Boxic.DMN.validate_serializable(model, target_version: "1.6")
+    assert Enum.any?(errors, &(&1.code == :dmn_version_mismatch))
+    assert {:error, ^errors} = Boxic.DMN.encode_xml(model, target_version: "1.6")
+    assert {:error, invalid} = Boxic.DMN.encode_xml(model, target_version: "1.7")
+    assert Enum.any?(invalid, &(&1.code == :invalid_option))
+  end
+
   test "inspect-only corpus is rejected precisely instead of being silently written" do
     source = File.read!(Path.join(@fixture_dir, "inspect_only_documentation.dmn"))
     assert {:ok, model} = Boxic.DMN.load_xml(source)

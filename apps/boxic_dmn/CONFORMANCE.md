@@ -9,7 +9,9 @@ profile is identified by:
 
 DMN 1.6 input uses the 20240513 MODEL namespace and DMN16.xsd. The evaluator
 supports selected DMN 1.6 constructs, including B-FEEL, implicit conversions
-and direct BKM invocation. The writer accepts only DMN 1.5 models.
+and direct BKM invocation. The writer preserves the 1.5 or 1.6
+source profile. A standalone DMN 1.5 model may explicitly target 1.6 through
+`target_version: "1.6"`. Downgrades and upgrades with imports are rejected.
 
 Older, unqualified, and unknown DMN documents may be inspected with
 `Boxic.DMN.inspect_xml/1`. They are not promised to validate, execute, or
@@ -29,7 +31,7 @@ serialize. Boxic never upgrades or downgrades a document implicitly.
   `:authoring` capability and returns `Boxic.DMN.Diagnostic` values.
 - `evaluate/4` and `evaluate_service/4` accept trusted BEAM functions through
   an isolated external-function environment.
-- `encode_xml/2` emits deterministic DMN 1.5 XML only when the model is known
+- `encode_xml/2` emits deterministic DMN 1.5 or 1.6 XML only when the model is known
   to be writable without silent loss.
 
 `load/1` is retained as a compatibility dispatcher for the 0.x transition.

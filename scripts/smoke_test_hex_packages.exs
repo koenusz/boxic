@@ -47,7 +47,7 @@ defmodule Boxic.SmokeTestHexPackages do
 
     File.mkdir_p!(tarballs)
     File.cp!(feel_archive, Path.join(tarballs, "boxic_feel-0.4.0.tar"))
-    File.cp!(dmn_archive, Path.join(tarballs, "boxic_dmn-0.4.0.tar"))
+    File.cp!(dmn_archive, Path.join(tarballs, "boxic_dmn-0.4.1.tar"))
     copy_locked_packages!(root, tarballs)
     write_private_key!(private_key)
 
@@ -140,7 +140,7 @@ defmodule Boxic.SmokeTestHexPackages do
   defp smoke_test_dmn!(workspace, env) do
     project = Path.join(workspace, "dmn_consumer")
     create_project!(project, "dmn_consumer", "DmnConsumer", env)
-    write_mix_file!(project, "DmnConsumer", [{:boxic_dmn, "~> 0.4.0"}])
+    write_mix_file!(project, "DmnConsumer", [{:boxic_dmn, "~> 0.4.1"}])
     fetch_and_compile!(project, env)
 
     unless File.dir?(Path.join([project, "deps", "boxic_feel"])) do
@@ -164,7 +164,9 @@ defmodule Boxic.SmokeTestHexPackages do
     :ok = Boxic.DMN.validate(model, for: :serialization)
     {:ok, encoded} = Boxic.DMN.encode_xml(model)
     {:ok, _} = Boxic.DMN.load_xml(encoded)
-    {:ok, newer} = Boxic.DMN.load_xml(String.replace(xml, "20230324", "20240513"))
+    {:ok, upgraded} = Boxic.DMN.encode_xml(model, target_version: "1.6")
+    {:ok, %{source_profile: :dmn_1_6} = newer} = Boxic.DMN.load_xml(upgraded)
+    {:ok, ^upgraded} = Boxic.DMN.encode_xml(newer)
     {:ok, "Hello Ada"} = Boxic.DMN.evaluate(newer, "Greeting", %{"name" => "Ada"})
     {:ok, "Hello Ada"} = Boxic.DMN.evaluate(model, "Greeting", %{"name" => "Ada"})
     """)

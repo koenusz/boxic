@@ -25,9 +25,9 @@ defmodule Boxic.DMN.TCK.ReporterTest do
     assert payload["metadata"]["report_schema_version"] == "2.1"
     assert payload["metadata"]["dmn_tck_commit"] == "abc123"
     assert payload["metadata"]["dmn_specification_version"] == "1.6"
-    assert payload["metadata"]["engine_version"] == "0.4.0"
+    assert payload["metadata"]["engine_version"] == "0.4.1"
     assert payload["metadata"]["feel_package_version"] == "0.4.0"
-    assert payload["metadata"]["dmn_package_version"] == "0.4.0"
+    assert payload["metadata"]["dmn_package_version"] == "0.4.1"
     assert payload["metadata"]["suite"] == "feel"
 
     assert Map.take(payload["metadata"], [

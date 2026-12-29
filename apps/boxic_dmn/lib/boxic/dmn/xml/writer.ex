@@ -41,7 +41,7 @@ defmodule Boxic.DMN.XML.Writer do
     with :ok <- SerializationValidator.validate(model, opts) do
       try do
         opts = Keyword.merge(default_options(), opts)
-        xml = model |> definitions_element() |> Emitter.emit(opts) |> IO.iodata_to_binary()
+        xml = model |> definitions_element(opts) |> Emitter.emit(opts) |> IO.iodata_to_binary()
         {:ok, xml}
       rescue
         error ->
@@ -65,14 +65,14 @@ defmodule Boxic.DMN.XML.Writer do
 
   defp default_options, do: [format: :pretty, xml_declaration: true]
 
-  defp definitions_element(%Model{} = model) do
-    profile = Compatibility.pinned_profile()
+  defp definitions_element(%Model{} = model, opts) do
+    profile = SerializationValidator.output_profile(model, opts)
     definitions = model.definitions
 
     element(
       "definitions",
       attrs([
-        {"xmlns", profile.model_namespace},
+        {"xmlns", Compatibility.model_namespace(profile)},
         {"id", definitions.id},
         {"name", definitions.name},
         {"namespace", definitions.namespace},
@@ -114,6 +114,7 @@ defmodule Boxic.DMN.XML.Writer do
       ]),
       optional_text_value("typeRef", item.type_ref) ++
         optional_text_container("allowedValues", item.allowed_values) ++
+        optional_text_container("typeConstraint", item.type_constraint) ++
         Enum.map(item.components, &item_component/1)
     )
   end
@@ -128,6 +129,7 @@ defmodule Boxic.DMN.XML.Writer do
       ]),
       optional_text_value("typeRef", item.type_ref) ++
         optional_text_container("allowedValues", item.allowed_values) ++
+        optional_text_container("typeConstraint", item.type_constraint) ++
         Enum.map(item.components, &item_component/1)
     )
   end

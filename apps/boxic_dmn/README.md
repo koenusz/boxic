@@ -9,7 +9,7 @@ evaluation and does not require a JVM.
 Install `xmllint` (provided by `libxml2-utils` on Debian and Ubuntu) on the
 runtime host. Strict XML loading validates the 20230324 and 20240513 model
 namespaces against the packaged DMN 1.5 and 1.6 schemas respectively.
-The XML writer targets DMN 1.5. DMN 1.6 models can use B-FEEL and direct
+The XML writer supports both versions. DMN 1.6 models can use B-FEEL and direct
 business knowledge model evaluation through `Boxic.DMN.evaluate_bkm/3`.
 
 Add `boxic_dmn` to `mix.exs`:
@@ -17,7 +17,7 @@ Add `boxic_dmn` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_dmn, "~> 0.4.0"}
+    {:boxic_dmn, "~> 0.4.1"}
   ]
 end
 ```
@@ -90,7 +90,20 @@ entry position in every rule. The caller provides stable IDs; Boxic does not
 generate random identifiers. UI-only draft, selection, undo, and persistence
 state remains an application concern.
 
-`encode_xml/2` emits deterministic DMN 1.5 XML. Its options are:
+`encode_xml/2` emits deterministic XML in the model’s original DMN version.
+To export a standalone 1.5 model as DMN 1.6, use the same target for preflight
+and encoding.
+
+```elixir
+opts = [target_version: "1.6"]
+:ok = Boxic.DMN.validate_serializable(model, opts)
+{:ok, xml} = Boxic.DMN.encode_xml(model, opts)
+:ok = Boxic.DMN.validate_xml_schema(xml)
+```
+
+The optional `target_version` accepts `"1.5"` or `"1.6"`. Downgrades and
+version changes on models with imports return `:dmn_version_mismatch`.
+Formatting options are shown below.
 
 ```elixir
 [format: :pretty | :compact, xml_declaration: true | false]
@@ -100,10 +113,9 @@ The defaults are pretty two-space output with an XML declaration, LF line
 endings, and one final newline. `Boxic.DMN.validate_serializable/2` performs the
 same preflight checks without producing XML.
 
-The writer guarantees semantic rather than byte-identical source
-round-tripping. A loaded model is rejected when its DMN version differs from
-the pinned output version or when the loader detected content it could not
-retain, such as unsupported extensions or DMNDI. This prevents an edit/export
+The writer preserves model semantics. It rejects older source versions and
+models with content the loader could not retain, such as unsupported extensions
+or DMNDI. This prevents an edit/export
 workflow from silently discarding authored content.
 
 Focused writer performance can be measured without adding work to the ordinary

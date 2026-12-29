@@ -1,7 +1,7 @@
-# DMN 1.5 construct capability ledger
+# DMN 1.5 and 1.6 construct capability ledger
 
 This ledger describes Boxic's public normalized-model surface. “Schema” means
-the construct is accepted when used according to the packaged DMN 1.5 schema;
+the construct is accepted when used according to the matching packaged DMN schema;
 it does not mean every legal combination is modeled.
 
 | Construct | Schema | Representation | Evaluation | Serialization | Authoring | Evidence / blocked diagnostic |

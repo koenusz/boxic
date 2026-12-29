@@ -5,6 +5,14 @@ All notable changes to `boxic_dmn` will be documented in this file.
 The project follows Semantic Versioning. While the package is below version
 1.0.0, breaking changes increment the minor version.
 
+## 0.4.1 - 2026-12-29
+
+- Export DMN 1.6 XML without changing the model namespace or B-FEEL declarations.
+- Preserve the source version by default. Pass `target_version: "1.6"` to
+  `encode_xml/2` or `validate_serializable/2` to upgrade a standalone 1.5 model.
+  Downgrades and cross-version imports are rejected.
+- Preserve `typeConstraint` text on item definitions and nested components.
+
 ## 0.4.0 - 2026-12-29
 
 - Use FEEL equality for `ANY`, `PRIORITY` and `OUTPUT ORDER`. Numeric outputs

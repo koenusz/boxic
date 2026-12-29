@@ -34,7 +34,7 @@ defmodule Boxic.DMN.XML.Loader do
   alias Boxic.DMN.XML.SchemaValidator
 
   @normalized_element_names ~w(
-    definitions import itemDefinition itemComponent typeRef allowedValues
+    definitions import itemDefinition itemComponent typeRef allowedValues typeConstraint
     inputData variable decision informationRequirement requiredInput
     requiredDecision knowledgeRequirement requiredKnowledge
     businessKnowledgeModel encapsulatedLogic formalParameter decisionService
@@ -278,10 +278,7 @@ defmodule Boxic.DMN.XML.Loader do
   end
 
   defp validate_import_type(import, model) do
-    expected =
-      if model.source_profile == :dmn_1_6,
-        do: "https://www.omg.org/spec/DMN/20240513/MODEL/",
-        else: Compatibility.pinned_profile().model_namespace
+    expected = Compatibility.model_namespace(model.source_profile)
 
     if import.import_type == expected do
       :ok

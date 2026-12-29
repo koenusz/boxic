@@ -1,7 +1,7 @@
 defmodule BoxicDmn.MixProject do
   use Mix.Project
 
-  @version "0.4.0"
+  @version "0.4.1"
   @boxic_feel_requirement "~> 0.4.0"
   @source_url "https://github.com/koenusz/boxic"
 

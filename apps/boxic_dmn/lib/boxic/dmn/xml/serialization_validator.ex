@@ -1,7 +1,6 @@
 defmodule Boxic.DMN.XML.SerializationValidator do
   @moduledoc false
 
-  alias Boxic.DMN.Compatibility
   alias Boxic.DMN.Model
 
   alias Boxic.DMN.Model.{
@@ -18,7 +17,7 @@ defmodule Boxic.DMN.XML.SerializationValidator do
   alias Boxic.DMN.SerializationError
   alias Boxic.DMN.Validator
 
-  @allowed_options [:format, :xml_declaration]
+  @allowed_options [:format, :xml_declaration, :target_version]
 
   @spec validate(Model.t(), keyword()) :: :ok | {:error, [SerializationError.t()]}
   def validate(%Model{} = model, opts) when is_list(opts) do
@@ -26,7 +25,7 @@ defmodule Boxic.DMN.XML.SerializationValidator do
       try do
         errors =
           option_errors(opts) ++
-            profile_errors(model) ++
+            profile_errors(model, opts) ++
             fidelity_errors(model) ++
             model_validation_errors(model) ++
             import_errors(model) ++
@@ -114,6 +113,7 @@ defmodule Boxic.DMN.XML.SerializationValidator do
 
     values =
       []
+      |> validate_option_value(opts, :target_version, ["1.5", "1.6"])
       |> validate_option_value(opts, :format, [:pretty, :compact])
       |> validate_option_value(opts, :xml_declaration, [true, false])
 
@@ -142,20 +142,34 @@ defmodule Boxic.DMN.XML.SerializationValidator do
     end
   end
 
-  defp profile_errors(%Model{source_profile: profile}) do
-    pinned = Compatibility.pinned_profile().source_profile
+  @doc false
+  def output_profile(model, opts) do
+    case Keyword.get(opts, :target_version) do
+      "1.5" -> :dmn_1_5
+      "1.6" -> :dmn_1_6
+      _ -> model.source_profile
+    end
+  end
 
-    if profile == pinned do
-      []
-    else
-      [
-        error(
-          :dmn_version_mismatch,
-          [:source_profile],
-          "The model source DMN profile does not match the pinned output profile.",
-          %{source: profile, pinned: pinned}
-        )
-      ]
+  defp profile_errors(%Model{source_profile: source} = model, opts) do
+    target = output_profile(model, opts)
+
+    cond do
+      source in [:dmn_1_5, :dmn_1_6] and source == target ->
+        []
+
+      source == :dmn_1_5 and target == :dmn_1_6 and map_size(model.imports) == 0 ->
+        []
+
+      true ->
+        [
+          error(
+            :dmn_version_mismatch,
+            [:source_profile],
+            "Export requires DMN 1.5 or 1.6. Only standalone DMN 1.5 models can change version to 1.6.",
+            %{source: source, target: target}
+          )
+        ]
     end
   end
 

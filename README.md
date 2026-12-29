@@ -267,8 +267,9 @@ model directory. In-memory imports use `load_xml/2`. Use `inspect_xml/1`
 for best-effort inspection of older or incomplete documents.
 
 The [DMN package guide](apps/boxic_dmn/README.md) covers decision-table
-authoring and deterministic DMN 1.5 XML output. The writer rejects DMN 1.6
-models to prevent implicit downgrades.
+authoring and deterministic DMN 1.5 and 1.6 XML output. The writer preserves
+the source version by default. To export a standalone DMN 1.5 model as 1.6,
+use `Boxic.DMN.encode_xml(model, target_version: "1.6")`.
 
 ### Supported model features
 

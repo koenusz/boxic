@@ -103,9 +103,11 @@ defmodule Boxic.DMN do
   @doc """
   Encodes a normalized DMN model as deterministic DMN XML.
 
-  The model must originate from the pinned DMN profile and have complete
-  serialization fidelity. Supported options are:
+  The model must have complete serialization fidelity. By default the writer
+  preserves the source DMN version.
 
+    * `:target_version` — `"1.5"` or `"1.6"`. Only standalone 1.5 models can
+      change versions, and only to 1.6.
     * `:format` — `:pretty` (default) or `:compact`;
     * `:xml_declaration` — whether to emit the UTF-8 XML declaration, defaulting
       to `true`.
