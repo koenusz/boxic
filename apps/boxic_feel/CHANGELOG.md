@@ -7,6 +7,10 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Check nested list, range, context and function types structurally.
+  An unmappable type in an instance test now yields null and a diagnostic.
+  Typed function parameters support singleton and date conversions.
+
 - **Breaking**. Semantic errors now report diagnostics and generally return
   null. Use `error_mode: :strict` to stop on the first semantic error or
   `:lenient` to continue. Supply `:on_diagnostic` to receive events instead

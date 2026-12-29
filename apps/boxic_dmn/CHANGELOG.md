@@ -7,6 +7,13 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Check completed 1.6 documents with `Document.validate/2`. Diagnose
+  invalid requirements, service boundaries, bindings and table structure.
+  Loading an executable service without an output now fails.
+- Preserve function item signatures including parameter order and result
+  types. Resolve qualified FEEL types in their declaring namespace.
+  Emit BKM logic before knowledge requirements in schema order.
+
 - **Breaking**. Semantic errors now report diagnostics and generally return
   null. Use `error_mode: :strict` to stop on the first semantic error or
   `:lenient` to continue. Supply `:on_diagnostic` to receive events instead

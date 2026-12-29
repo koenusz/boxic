@@ -24,7 +24,10 @@ ordered no-hit defaults, validates single-output clauses and supports
 strict and lenient diagnostics. See the [construct ledger](CONSTRUCT_CAPABILITY_LEDGER.md).
 The separate Document API exposes XML properties for editing. It checks the
 schema. View generates partial diagrams and boxed logic from the checked tree.
-Neither interface verifies semantic validity. A DMN 1.6 table dash matches
+Use `Document.validate/2` for additional structural and reference checks
+on completed documents. It accepts explicit imports and reports affected
+elements by namespace and path. It does not evaluate formulas or verify
+every rule about their types. A DMN 1.6 table dash matches
 the declared input values or, without them, non-null inputs (§10.3.2.10).
 DMN 1.5 retains its unrestricted dash when the domain is absent.
 

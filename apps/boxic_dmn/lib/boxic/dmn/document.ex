@@ -5,8 +5,8 @@ defmodule Boxic.DMN.Document do
   other properties outside the normalized evaluator. Attributes and child
   nodes are public fields. Text is represented by `{:text, binary}`.
 
-  Read and render check the packaged XSD. This editor neither resolves
-  imports nor implies executability. Use `Boxic.DMN.load_xml/2` for execution.
+  Read and render check the packaged XSD. Use `validate/2` to check references
+  across explicitly supplied documents and `Boxic.DMN.load_xml/2` for execution.
   Comments, processing instructions and lexical formatting are outside this API.
   """
   alias Boxic.DMN.XML.{Element, Emitter, SchemaValidator, Tree}

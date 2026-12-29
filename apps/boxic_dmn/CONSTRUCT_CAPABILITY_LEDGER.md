@@ -9,6 +9,7 @@ it does not mean every legal combination is modeled.
 | definitions metadata | valid | modeled | semantically inert | modeled | safe | `strict_loading_test.exs`, writer corpus |
 | imports | valid | modeled | scoped by namespace | modeled | restricted | explicit/file import tests; `:missing_import`, `:import_*` |
 | item definitions/components | valid | modeled | domain and collection checks | modeled | restricted | type and writer tests |
+| function items | valid | ordered parameters and output type | structural signature checks | modeled | restricted | `function_item_test.exs` |
 | input data/variables | valid | modeled | supported | modeled | restricted | evaluator and writer tests |
 | decisions/requirements | valid | modeled | supported | modeled | restricted | evaluator, import, and writer tests |
 | literal FEEL expressions | valid | modeled | strict and lenient modes | modeled | safe | strict language tests and FEEL corpus |
@@ -33,7 +34,9 @@ through an ordered XML tree. Its schema checks allow metadata and incomplete
 models outside this ledger. It omits comments and processing instructions
 and exposes the retained content to `Boxic.DMN.View.html/1` for regenerated
 diagrams, boxed expressions and property display. See `document_test.exs`
-and `view_test.exs`.
+and `view_test.exs`. For completed models, `Document.validate/2` checks
+requirements, service boundaries, invocations and table structure across
+supplied trees. See `document_validation_test.exs`.
 
 Writable rows are exercised by a native DMN 1.5 corpus that checks schema
 validity, deterministic second writes, normalized-model equivalence, and

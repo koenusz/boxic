@@ -8,7 +8,7 @@ requirements. It does not establish full compliance with every applicable point.
 ## Results on 2026-12-29
 
 The [original assessment](../audit-1.6/README.md) records the release
-behavior at `7465420`. The latest reports identify clean source `4596e18`,
+behavior at `7465420`. The latest reports identify clean source `79e7a43`,
 Elixir 1.20.0 and OTP 29. The package versions in
 the metadata still identify the previous releases. Use the source commit
 to reproduce these unreleased results.
@@ -23,11 +23,12 @@ result nodes. All 31 former comparison execution errors now pass. The
 18 unsupported results on each revision require Java external functions.
 The checks retain every original case identity and the unsupported set.
 
-Of 1,408 expected-error passes per corpus, 35 yielded an error tuple and
-1,369 more reported an error event. Four produced the null specified by
+Of 1,408 expected-error passes per corpus, 36 yielded an error tuple and
+1,368 more reported an error event. Four produced the null specified by
 Table 76 for an empty product or a sample standard deviation with fewer
 than two values. The regression check limits that exception to the four
-identified cases. A diagnostic confirms observation, without proving that
+identified cases. In 0092 case 016 the unary function `sqrt` fails the
+two-argument signature check before invocation. A diagnostic confirms observation, without proving that
 every event has the correct cause or severity.
 
 [Independent comparison](check.py) classifies all 81 passed ordinary
@@ -69,6 +70,21 @@ conformance.
   All retained trees compare equal after coalescing SAX text fragments.
   DMNDI retains its original namespace. XML comments, processing instructions
   and lexical formatting are outside this comparison.
+- The same script checks completed documents with sibling namespaces.
+  It expects 31 diagnostics across eight derived files, grouped by source
+  and code. Sixteen item components lack a type alternative in 0031 and
+  1120. Thirteen services lack both an encapsulated decision and an input
+  decision (§6.3.10). Case 0082 deliberately binds `arg1` instead of `arg`.
+  Case 0110 uses compound OUTPUT ORDER, discussed in the [map](properties.md).
+  These are findings about the adapted inputs. They do not change the
+  original TCK result counts.
+- [Type tests](../../apps/boxic_feel/test/types_test.exs) cover Table 62,
+  nested structural types, parameter contravariance and result covariance.
+  [Function item tests](../../apps/boxic_dmn/test/function_item_test.exs)
+  cover signature preservation and invocation. Result inference inspects
+  expression syntax without calling functions. Arbitrary dynamic return
+  types and some overloaded built-ins remain unverified. Host callbacks
+  are opaque to signature inspection.
 - The normalized executable writer has a different boundary. Its implemented
   TCK profile rejected 74 of 74 models at serialization preflight. Native
   writer tests exercise writable models and rejection of lossy conversions.

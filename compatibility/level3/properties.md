@@ -20,6 +20,19 @@ Schema defaults omitted in the XML stay implicit. The editor checks the
 packaged 1.6 schema. Semantic validation of the executable subset is a
 separate operation.
 
+## Completed documents
+
+[Document.validate/2](../../apps/boxic_dmn/lib/boxic/dmn/document/checks.ex)
+accepts XML or trees with explicit namespace-keyed imports. The
+[validation tests](../../apps/boxic_dmn/test/document_validation_test.exs)
+exercise local and foreign references, target kinds, requirement cycles,
+service outputs and boundaries, variable names, type alternatives, BKM
+bindings, contexts, relations and table rules. The same document can be
+displayed before these checks succeed. The checks skip extension contents
+and diagram geometry. They do not prove every expression is well typed.
+
+## Property and presentation coverage
+
 | Specification | Values and associations | Presentation |
 | --- | --- | --- |
 | Tables 1–2 and §§6.2.1–6 | Decisions, inputs, knowledge, requirements, artifacts and services | [Requirements](../../apps/boxic_dmn/lib/boxic/dmn/view/requirements.ex) generates partial diagrams, requirement arrows and service views. The optional collection marker is omitted throughout. |

@@ -150,6 +150,20 @@ DMN 1.6 properties, including metadata outside the executable model.
 `Boxic.DMN.XMLData.context/2` converts XML instance data into a FEEL
 context using caller-supplied types. Neither API fetches remote schemas.
 
+Call `Boxic.DMN.Document.validate/1` when the model is ready for checks
+beyond the schema. Pass related documents explicitly by namespace. Each
+value can be a tree or an XML binary. Boxic checks all supplied documents,
+including cross-document requirements, without fetching imports.
+
+```elixir
+Boxic.DMN.Document.validate(document, imports: %{"urn:rates" => rates_xml})
+```
+
+A successful check returns `:ok`. For semantic errors the result is
+`{:error, diagnostics}`. Each diagnostic includes a code, clause and path
+starting with the document namespace. Use `load_xml/2` separately to
+check whether the executable model can be loaded.
+
 Pass a 1.6 XML binary or edited tree to `Boxic.DMN.View.html/1` for a
 standalone page with partial decision requirements diagrams, boxed logic
 and the serialized properties. Layout is generated. The first diagram
