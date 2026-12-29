@@ -777,7 +777,7 @@ defmodule Boxic.DMN.Evaluator do
     with {:ok, inputs} <- service_inputs(model, references),
          names = Enum.zip_with(references, inputs, &Imports.name(model, &1, &2.name)),
          {:ok, values} <- normalize_service_args(args, names),
-         {:ok, values} <- coerce_input_values(values, inputs, model) do
+         {:ok, values} <- coerce_input_values(values, inputs, references, model) do
       bindings = Enum.zip(references, Enum.zip(inputs, values))
 
       context =
@@ -822,18 +822,22 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp coerce_input_values(values, inputs, model) do
-    types = Enum.map(inputs, fn input -> input.variable && input.variable.type_ref end)
-    coerce_values(values, types, model)
+  defp coerce_input_values(values, inputs, references, model) do
+    targets =
+      Enum.zip_with(inputs, references, fn input, ref ->
+        {input.variable && input.variable.type_ref, Imports.scope(model, ref)}
+      end)
+
+    coerce_values(values, targets)
   end
 
   defp coerce_parameter_values(values, parameters, model) do
-    coerce_values(values, Enum.map(parameters, & &1.type_ref), model)
+    coerce_values(values, Enum.map(parameters, &{&1.type_ref, model}))
   end
 
-  defp coerce_values(values, types, model) do
-    Enum.zip(values, types)
-    |> Enum.reduce_while({:ok, []}, fn {value, type}, {:ok, result} ->
+  defp coerce_values(values, targets) do
+    Enum.zip(values, targets)
+    |> Enum.reduce_while({:ok, []}, fn {value, {type, model}}, {:ok, result} ->
       case coerce_type(value, type, {model, :binding}) do
         {:ok, coerced} -> {:cont, {:ok, result ++ [coerced]}}
         {:error, _reason} = error -> {:halt, error}
