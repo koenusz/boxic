@@ -4,6 +4,14 @@ Use this checklist independently for `boxic_feel` and `boxic_dmn` releases.
 Track the broader publication-readiness work in
 [`HEX_RELEASE_READINESS_PLAN.md`](HEX_RELEASE_READINESS_PLAN.md).
 
+## Next FEEL and DMN release
+
+- [ ] Increment both minor versions for the semantic error contract. Publish
+      FEEL first. Raise the DMN Hex dependency floor to the release providing
+      `Boxic.FEEL.Diagnostics` and test with the published dependency.
+- [ ] Run the [Level 3 checks](compatibility/level3/README.md) and review any
+      changed native values, diagnostics or comparator allowances.
+
 ## Quality gates
 
 - [ ] Record clean source SHA, package versions, toolchain and verified TCK pin.

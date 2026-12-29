@@ -12,15 +12,15 @@ Demonstrate DMN 1.6 Level 3 conformance under §§2.1–2.2, including clauses
 6–8 and 10. Keep mandatory gaps and unresolved scope visible until backed
 by evidence. Track B-FEEL and interchange separately. Preserve the 1.5 pin.
 
-## Remediation in progress
+## Current verification
 
-The first changes cover R23, R37–39, R45–46 and R55. Regression tests
-cover the reported inputs in both dialects. See the [FEEL tests](apps/boxic_feel/test/conformance_regression_test.exs)
-and [DMN tests](apps/boxic_dmn/test/dmn_16_test.exs). The audit snapshot
-remains tied to the original release. Recheck all applicable obligations
-before making a level claim.
+See the [Level 3 results and remaining obligations](compatibility/level3/README.md)
+for the current source, including the native probes, both TCK runs and the
+limitations of this evidence. The release assessment stays frozen at its
+original commit. The tests now check diagnostic events as well as values.
+The optional second review can run in parallel with further implementation.
 
-## Decision to make
+## Original audit brief and historical observations
 
 Which DMN 1.6 requirements can Boxic demonstrate today, which behaviors
 need corrections, and what can we accurately claim for each package?

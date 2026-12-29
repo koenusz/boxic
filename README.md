@@ -353,6 +353,11 @@ policies, invalid aggregations, and invalid decision-service references.
 
 ## Testing and compliance
 
+The goal is DMN 1.6 Level 3. The [current results](compatibility/level3/README.md)
+cover both TCK revisions and the native DMN 1.6 probes. The newer corpus
+now passes 3,577 of 3,595 results, with 18 Java cases unsupported and zero
+errors, failures or missing results. Both official corpora use DMN 1.5.
+
 The [DMN 1.6 audit](compatibility/audit-1.6/README.md) records release-specific gaps
 in named FEEL calls, B-FEEL recovery, table evaluation, validation, imports
 and export. Boxic makes no DMN conformance level claim.
