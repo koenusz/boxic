@@ -4,10 +4,42 @@ defmodule Boxic.FEEL.Tokenizer do
   alias Boxic.FEEL.DateTime, as: FeelDateTime
   alias Boxic.FEEL.Time, as: FeelTime
 
-  def tokenize(expression) when is_binary(expression) do
-    if String.valid?(expression),
-      do: tokenize(expression, []),
-      else: {:error, error(:invalid_syntax, "expression is not valid UTF-8")}
+  # DMN 1.6 rules 28–29 and 61. U+180E is whitespace even though it also
+  # falls in a name character interval.
+  defguardp space(c)
+            when c in 9..13 or c in 0x2000..0x200B or
+                   c in [
+                     32,
+                     0x85,
+                     0xA0,
+                     0x1680,
+                     0x180E,
+                     0x2028,
+                     0x2029,
+                     0x202F,
+                     0x205F,
+                     0x3000,
+                     0xFEFF
+                   ]
+
+  defguardp name_start(c)
+            when c in [??, ?_] or c in ?a..?z or c in ?A..?Z or
+                   c in 0xC0..0xD6 or c in 0xD8..0xF6 or c in 0xF8..0x2FF or c in 0x370..0x37D or
+                   c in 0x37F..0x1FFF or c in 0x200C..0x200D or c in 0x2070..0x218F or
+                   c in 0x2C00..0x2FEF or c in 0x3001..0xD7FF or c in 0xF900..0xFDCF or
+                   c in 0xFDF0..0xFFFD or c in 0x10000..0xEFFFF
+
+  def tokens(expression, context) when is_binary(expression) do
+    if String.valid?(expression) do
+      with {:ok, tokens} <- tokenize(expression, []),
+           do: {:ok, Boxic.FEEL.Names.resolve(tokens, context)}
+    else
+      {:error, error(:invalid_syntax, "expression is not valid UTF-8")}
+    end
+  end
+
+  def name_tokens(name) when is_binary(name) do
+    if String.valid?(name), do: tokenize(name, []), else: :error
   end
 
   defp tokenize(<<>>, acc), do: {:ok, Enum.reverse(acc)}
@@ -20,13 +52,13 @@ defmodule Boxic.FEEL.Tokenizer do
   end
 
   defp tokenize(<<"//", rest::binary>>, acc) do
-    case :binary.split(rest, "\n") do
+    case :binary.split(rest, ["\n", "\r"]) do
       [_comment, remaining] -> tokenize(remaining, acc)
       [_comment] -> tokenize("", acc)
     end
   end
 
-  defp tokenize(<<char::utf8, rest::binary>>, acc) when char in [?\n, ?\s, ?\t, ?\r] do
+  defp tokenize(<<char::utf8, rest::binary>>, acc) when space(char) do
     tokenize(rest, acc)
   end
 
@@ -49,123 +81,6 @@ defmodule Boxic.FEEL.Tokenizer do
         {:error, error(:invalid_syntax, "unterminated at-literal")}
     end
   end
-
-  defp tokenize(<<"substring before", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "substring_before"} | acc])
-
-  defp tokenize(<<"substring after", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "substring_after"} | acc])
-
-  defp tokenize(<<"string length", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "string_length"} | acc])
-
-  defp tokenize(<<"string join", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "string_join"} | acc])
-
-  defp tokenize(<<"get value", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "get_value"} | acc])
-
-  defp tokenize(<<"get entries", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "get_entries"} | acc])
-
-  defp tokenize(<<"context put", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "context_put"} | acc])
-
-  defp tokenize(<<"context merge", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "context_merge"} | acc])
-
-  defp tokenize(<<"day of year", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "day_of_year"} | acc])
-
-  defp tokenize(<<"day of week", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "day_of_week"} | acc])
-
-  defp tokenize(<<"month of year", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "month_of_year"} | acc])
-
-  defp tokenize(<<"week of year", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "week_of_year"} | acc])
-
-  defp tokenize(<<"years and months duration", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "years_and_months_duration"} | acc])
-
-  defp tokenize(<<"overlaps before", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "overlaps_before"} | acc])
-
-  defp tokenize(<<"overlaps after", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "overlaps_after"} | acc])
-
-  defp tokenize(<<"finished by", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "finished_by"} | acc])
-
-  defp tokenize(<<"started by", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "started_by"} | acc])
-
-  defp tokenize(<<"met by", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "met_by"} | acc])
-
-  defp tokenize(<<"ends with", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "ends_with"} | acc])
-
-  defp tokenize(<<"starts with", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "starts_with"} | acc])
-
-  defp tokenize(<<"upper case", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "upper_case"} | acc])
-
-  defp tokenize(<<"lower case", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "lower_case"} | acc])
-
-  defp tokenize(<<"round half up", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "round_half_up"} | acc])
-
-  defp tokenize(<<"round half down", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "round_half_down"} | acc])
-
-  defp tokenize(<<"round up", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "round_up"} | acc])
-
-  defp tokenize(<<"round down", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "round_down"} | acc])
-
-  defp tokenize(<<"list contains", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "list_contains"} | acc])
-
-  defp tokenize(<<"list replace", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "list_replace"} | acc])
-
-  defp tokenize(<<"insert before", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "insert_before"} | acc])
-
-  defp tokenize(<<"index of", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "index_of"} | acc])
-
-  defp tokenize(<<"distinct values", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "distinct_values"} | acc])
-
-  defp tokenize(<<"new item", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "new_item"} | acc])
-
-  defp tokenize(<<"start position", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "start_position"} | acc])
-
-  defp tokenize(<<"grouping separator", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "grouping_separator"} | acc])
-
-  defp tokenize(<<"decimal separator", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "decimal_separator"} | acc])
-
-  defp tokenize(<<"time offset", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "time offset"} | acc])
-
-  defp tokenize(<<"start included", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "start included"} | acc])
-
-  defp tokenize(<<"end included", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "end included"} | acc])
-
-  defp tokenize(<<"date and time", rest::binary>>, acc),
-    do: tokenize(rest, [{:identifier, "date_time"} | acc])
 
   defp tokenize(<<"...", rest::binary>>, acc), do: tokenize(rest, [:descendant | acc])
   defp tokenize(<<"..", rest::binary>>, acc), do: tokenize(rest, [:range_dots | acc])
@@ -194,7 +109,9 @@ defmodule Boxic.FEEL.Tokenizer do
   defp tokenize(<<"!=", rest::binary>>, acc), do: tokenize(rest, [:neq | acc])
   defp tokenize(<<">", rest::binary>>, acc), do: tokenize(rest, [:gt | acc])
   defp tokenize(<<"<", rest::binary>>, acc), do: tokenize(rest, [:lt | acc])
-  defp tokenize(<<"?", rest::binary>>, acc), do: tokenize(rest, [{:identifier, "?"} | acc])
+  # ASCII apostrophes occur in legacy models such as TCK 0088.
+  defp tokenize(<<"'", rest::binary>>, acc), do: tokenize(rest, [:ascii_apostrophe | acc])
+  defp tokenize(<<"’", rest::binary>>, acc), do: tokenize(rest, [:apostrophe | acc])
   defp tokenize(<<"=", rest::binary>>, acc), do: tokenize(rest, [:eq | acc])
 
   defp tokenize(<<char::utf8, _rest::binary>> = input, acc)
@@ -203,9 +120,8 @@ defmodule Boxic.FEEL.Tokenizer do
   end
 
   defp tokenize(<<char::utf8, _rest::binary>> = input, acc)
-       when (char >= ?a and char <= ?z) or (char >= ?A and char <= ?Z) or char == ?_ do
+       when name_start(char) do
     {word, remaining} = take_while(input, &identifier_char?/1)
-    {word, remaining} = consume_spaced_identifier(word, remaining)
 
     token =
       case word do
@@ -234,24 +150,7 @@ defmodule Boxic.FEEL.Tokenizer do
     tokenize(remaining, [token | acc])
   end
 
-  defp tokenize(<<char::utf8, _rest::binary>> = input, acc) when char > 127 do
-    {word, remaining} = take_while(input, &identifier_char?/1)
-    tokenize(remaining, [{:identifier, word} | acc])
-  end
-
   defp tokenize(_input, _acc), do: {:error, error(:invalid_syntax, "invalid token")}
-
-  defp consume_spaced_identifier("date", remaining) do
-    case Regex.run(~r/^\s+and\s+time/, remaining, return: :index) do
-      [{0, length}] ->
-        {"date_time", binary_part(remaining, length, byte_size(remaining) - length)}
-
-      _ ->
-        {"date", remaining}
-    end
-  end
-
-  defp consume_spaced_identifier(word, remaining), do: {word, remaining}
 
   defp parse_at_literal(value) do
     cond do
@@ -285,12 +184,13 @@ defmodule Boxic.FEEL.Tokenizer do
   end
 
   defp identifier_char?(char) do
-    (char >= ?a and char <= ?z) or
-      (char >= ?A and char <= ?Z) or
-      (char >= ?0 and char <= ?9) or
-      char == ?_ or char > 127
+    not space(char) and
+      (name_start(char) or char in ?0..?9 or char in 0x300..0x36F or
+         char in [0xB7, 0x203F, 0x2040])
   end
 
+  defp take_string(<<char, _::binary>>, _acc) when char in 10..13, do: :error
+  defp take_string(<<"\\'", rest::binary>>, acc), do: take_string(rest, acc <> "'")
   defp take_string(<<"\"", rest::binary>>, acc), do: {:ok, acc, rest}
 
   defp take_string(<<"\\\"", rest::binary>>, acc), do: take_string(rest, acc <> "\"")
@@ -350,7 +250,7 @@ defmodule Boxic.FEEL.Tokenizer do
   defp take_number(binary) do
     case Regex.run(~r/^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/, binary) do
       [number] ->
-        rest = String.slice(binary, String.length(number)..-1//1)
+        rest = binary_part(binary, byte_size(number), byte_size(binary) - byte_size(number))
         {number, rest}
 
       _ ->

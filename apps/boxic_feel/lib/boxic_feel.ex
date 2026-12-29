@@ -67,13 +67,17 @@ defmodule Boxic.FEEL do
       {:ok, {:binary, :plus, {:literal, Decimal.new("1")}, {:literal, Decimal.new("2")}}}
   """
   @spec parse(String.t()) :: {:ok, ast()} | {:error, Error.t()}
-  def parse(expression) when is_binary(expression) do
+  def parse(expression), do: parse(expression, %{})
+
+  @doc "Parse with in-scope names for longest-token matching. Context values are not evaluated."
+  @spec parse(String.t(), context()) :: {:ok, ast()} | {:error, Error.t()}
+  def parse(expression, context) when is_binary(expression) and is_map(context) do
     trimmed = String.trim(expression)
 
     if trimmed == "" do
       {:error, %Error{code: :empty_expression, message: "expression cannot be empty"}}
     else
-      with {:ok, tokens} <- Tokenizer.tokenize(trimmed),
+      with {:ok, tokens} <- Tokenizer.tokens(trimmed, context),
            {:ok, ast, []} <- Parser.parse_expression(tokens),
            :ok <- AST.validate(ast) do
         {:ok, ast}
@@ -110,7 +114,7 @@ defmodule Boxic.FEEL do
   @spec evaluate(String.t(), context(), [option()]) :: {:ok, term()} | {:error, Error.t()}
   def evaluate(expression, context \\ %{}, opts \\ [])
       when is_binary(expression) and is_map(context) and is_list(opts) do
-    with {:ok, ast} <- parse(expression), do: evaluate_ast(ast, context, opts)
+    with {:ok, ast} <- parse(expression, context), do: evaluate_ast(ast, context, opts)
   end
 
   @doc """

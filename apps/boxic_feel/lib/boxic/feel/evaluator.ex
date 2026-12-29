@@ -23,7 +23,7 @@ defmodule Boxic.FEEL.Evaluator do
   end
 
   defp run_unary_test(expression, value, context) do
-    with {:ok, tokens} <- Boxic.FEEL.Tokenizer.tokenize(expression),
+    with {:ok, tokens} <- Boxic.FEEL.Tokenizer.tokens(expression, context),
          {:ok, entry} <- Boxic.FEEL.Parser.parse_entry(tokens) do
       match_entry(entry, value, context)
     end

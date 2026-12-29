@@ -252,8 +252,8 @@ defmodule Boxic.FEEL.Parser do
   # Type names that the tokenizer does not join into a single identifier, because `and` is a
   # keyword.
   @spaced_types [
-    [{:identifier, "days"}, :and, {:identifier, "time"}, {:identifier, "duration"}],
-    [{:identifier, "years"}, :and, {:identifier, "months"}, {:identifier, "duration"}],
+    [{:identifier, "days"}, :and, {:identifier, "time duration"}],
+    [{:identifier, "years"}, :and, {:identifier, "months duration"}],
     [{:identifier, "date"}, :and, {:identifier, "time"}]
   ]
 
@@ -545,10 +545,10 @@ defmodule Boxic.FEEL.Parser do
     end
   end
 
-  defp context_key([{:string, key}]), do: {:ok, key}
-  defp context_key([]), do: :error
+  @doc false
+  def context_key([{:string, key}]), do: {:ok, key}
 
-  defp context_key(tokens) do
+  def context_key([{:identifier, _} | _] = tokens) do
     tokens
     |> Enum.reduce_while({:ok, "", nil}, fn token, {:ok, acc, previous} ->
       case context_key_token(token) do
@@ -569,11 +569,38 @@ defmodule Boxic.FEEL.Parser do
     end
   end
 
+  def context_key(_), do: :error
+
   defp context_key_token({:identifier, value}), do: {:word, value}
   defp context_key_token(:plus), do: {:operator, "+"}
   defp context_key_token(:minus), do: {:operator, "-"}
   defp context_key_token(:mul), do: {:operator, "*"}
   defp context_key_token(:div), do: {:operator, "/"}
+  defp context_key_token(:dot), do: {:operator, "."}
+  defp context_key_token(:apostrophe), do: {:operator, "’"}
+  defp context_key_token(:ascii_apostrophe), do: {:operator, "'"}
+
+  defp context_key_token(t)
+       when t in [
+              :and,
+              :or,
+              :if,
+              :then,
+              :else,
+              :return,
+              :in,
+              :some,
+              :every,
+              :satisfies,
+              :function,
+              :of,
+              :for,
+              :between,
+              :instance,
+              :not
+            ],
+       do: {:word, Atom.to_string(t)}
+
   defp context_key_token(_token), do: :error
 
   defp parse_list_or_range([:rbracket | rest]), do: {:ok, {:list, []}, rest}

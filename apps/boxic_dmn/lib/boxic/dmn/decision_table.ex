@@ -1,6 +1,6 @@
 defmodule Boxic.DMN.DecisionTable do
   @moduledoc false
-  alias Boxic.DMN.{FEEL, Validator}
+  alias Boxic.DMN.Validator
   alias Boxic.DMN.Model.DecisionTable
   alias Boxic.FEEL.Semantics
 
@@ -130,9 +130,7 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   defp evaluate_priority_values(values, context) do
-    {expression, bindings} = FEEL.normalize_names("[#{values}]", context)
-
-    case Boxic.FEEL.evaluate(expression, bindings) do
+    case Boxic.FEEL.evaluate("[#{values}]", context) do
       {:ok, priorities} when is_list(priorities) -> {:ok, priorities}
       {:ok, _value} -> {:error, :invalid_output_priorities}
       error -> error
@@ -146,9 +144,7 @@ defmodule Boxic.DMN.DecisionTable do
 
   defp evaluate_table_inputs(inputs, context) do
     Enum.reduce_while(inputs, {:ok, []}, fn input, {:ok, values} ->
-      {expression, bindings} = FEEL.normalize_names(input.expression, context)
-
-      case Boxic.FEEL.evaluate(expression, bindings) do
+      case Boxic.FEEL.evaluate(input.expression, context) do
         {:ok, value} -> {:cont, {:ok, values ++ [value]}}
         {:error, _reason} = error -> {:halt, error}
       end
@@ -177,8 +173,6 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   defp evaluate_unary_tests(text, value, context) do
-    {text, context} = FEEL.normalize_names(text, context)
-
     case Boxic.FEEL.evaluate_unary_test(text, value, context) do
       {:ok, result} -> {:ok, result == true}
       error -> error
@@ -204,9 +198,7 @@ defmodule Boxic.DMN.DecisionTable do
 
   defp evaluate_output_entries(entries, context) do
     Enum.reduce_while(entries, {:ok, []}, fn expression, {:ok, values} ->
-      {expression, bindings} = FEEL.normalize_names(expression, context)
-
-      case Boxic.FEEL.evaluate(expression, bindings) do
+      case Boxic.FEEL.evaluate(expression, context) do
         {:ok, value} -> {:cont, {:ok, values ++ [value]}}
         {:error, _reason} = error -> {:halt, error}
       end

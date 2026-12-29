@@ -15,7 +15,7 @@ defmodule Boxic.DMN.Evaluator do
   alias Boxic.DMN.Model.ListExpression
   alias Boxic.DMN.Model.Relation
   alias Boxic.DMN.Model.Variable
-  alias Boxic.DMN.{FEEL, Imports, Validator}
+  alias Boxic.DMN.{Imports, Validator}
   alias Boxic.DMN.DecisionTable, as: DecisionTableEvaluator
   alias Boxic.FEEL.{Diagnostics, ExternalFunctions}
 
@@ -188,7 +188,6 @@ defmodule Boxic.DMN.Evaluator do
        )
        when is_binary(text) do
     context = with_expression_language(context, language)
-    {text, context} = FEEL.normalize_names(text, context)
     context = Map.put(context, "__feel_types__", model.item_definitions)
 
     with {:ok, value} <- Boxic.FEEL.evaluate(text, context) do
@@ -944,9 +943,7 @@ defmodule Boxic.DMN.Evaluator do
   defp check_domain(_, nil, _, _), do: :ok
 
   defp check_domain(value, text, name, context) do
-    {text, bindings} = FEEL.normalize_names(text, context)
-
-    case Boxic.FEEL.evaluate_unary_test(text, value, bindings) do
+    case Boxic.FEEL.evaluate_unary_test(text, value, context) do
       {:ok, true} -> :ok
       {:ok, _} -> {:error, {:type_error, name}}
       error -> error
