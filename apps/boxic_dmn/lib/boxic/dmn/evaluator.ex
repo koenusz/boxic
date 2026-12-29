@@ -251,10 +251,18 @@ defmodule Boxic.DMN.Evaluator do
   defp evaluate_expression(%ConditionalExpression{} = expression, context, model) do
     with {:ok, condition} <- evaluate_expression(expression.condition, context, model) do
       case condition do
-        true -> evaluate_expression(expression.then_branch, context, model)
-        false -> evaluate_expression(expression.else_branch, context, model)
-        nil -> evaluate_expression(expression.else_branch, context, model)
-        _ -> {:error, {:type_error, :boolean}}
+        true ->
+          evaluate_expression(expression.then_branch, context, model)
+
+        false ->
+          evaluate_expression(expression.else_branch, context, model)
+
+        nil ->
+          evaluate_expression(expression.else_branch, context, model)
+
+        _ ->
+          Diagnostics.report(:type_error, :condition)
+          {:ok, nil}
       end
     end
   end
@@ -343,6 +351,17 @@ defmodule Boxic.DMN.Evaluator do
   defp bind_boxed_item(context, item), do: Map.put(context, "item", item)
 
   defp evaluate_context(%ContextExpression{entries: entries}, outer_context, model) do
+    case Boxic.DMN.ContextOrder.order(entries, outer_context) do
+      {:ok, ordered} ->
+        evaluate_entries(ordered, outer_context, model)
+
+      :cycle ->
+        Diagnostics.report(:cyclic_context, :context)
+        {:ok, nil}
+    end
+  end
+
+  defp evaluate_entries(entries, outer_context, model) do
     entries
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, %{}, outer_context}, fn {entry, index}, {:ok, result, scope} ->
@@ -455,7 +474,8 @@ defmodule Boxic.DMN.Evaluator do
     with {:ok, input} <- fetch_reference(model, model.input_data, :input_data, id),
          {scope, local} = reference_scope(model, id, context),
          {:ok, value} <- input_value(local, input),
-         {:ok, value} <- coerce_type(value, input.variable && input.variable.type_ref, scope) do
+         {:ok, value} <-
+           coerce_type(value, input.variable && input.variable.type_ref, {scope, :host}) do
       {:ok, bind_reference_value(context, input, value, id, model), memo}
     end
   end
@@ -516,7 +536,7 @@ defmodule Boxic.DMN.Evaluator do
           case coerce_type(
                  Map.fetch!(result, key),
                  input.variable && input.variable.type_ref,
-                 model
+                 {model, :host}
                ) do
             {:ok, value} -> {:cont, {:ok, Enum.reduce(keys, result, &Map.put(&2, &1, value))}}
             {:error, _reason} = error -> {:halt, error}
@@ -759,7 +779,7 @@ defmodule Boxic.DMN.Evaluator do
   defp coerce_values(values, types, model) do
     Enum.zip(values, types)
     |> Enum.reduce_while({:ok, []}, fn {value, type}, {:ok, result} ->
-      case coerce_type(value, type, model) do
+      case coerce_type(value, type, {model, :binding}) do
         {:ok, coerced} -> {:cont, {:ok, result ++ [coerced]}}
         {:error, _reason} = error -> {:halt, error}
       end
@@ -770,7 +790,7 @@ defmodule Boxic.DMN.Evaluator do
   # cannot be, the result is null. Only a failed type conversion is turned into null here;
   # other failures, such as a missing context component, are still reported.
   defp coerce_result(value, type, model) do
-    case coerce_type(value, type, model) do
+    case coerce_type(value, type, {model, :binding}) do
       {:error, {:type_error, _type}} ->
         Diagnostics.report(:type_error, :result_binding)
         {:ok, nil}
@@ -786,6 +806,12 @@ defmodule Boxic.DMN.Evaluator do
   # "from singleton list": a one-element list converts to its element for a non-list target.
   defp coerce_type([value], type, model) when type in @singleton_unwrap_types,
     do: coerce_type(value, type, model)
+
+  # Lexical decoding belongs to the host input boundary. A FEEL string
+  # requires an explicit constructor even through an imported item alias.
+  defp coerce_type(value, type, {_, :binding})
+       when is_binary(value) and type in @singleton_unwrap_types and type != "string",
+       do: {:error, {:type_error, type}}
 
   defp coerce_type(value, "string", _model) when is_binary(value), do: {:ok, value}
   # NaN and the infinities are not FEEL numbers: Decimal.parse/1 accepts them, but nothing
@@ -879,10 +905,10 @@ defmodule Boxic.DMN.Evaluator do
 
   defp coerce_type(value, "Any", _model), do: {:ok, value}
 
-  defp coerce_type(value, type, model) do
+  defp coerce_type(value, type, {model, origin}) do
     case Imports.item(model, type) do
       nil -> {:error, {:type_error, type}}
-      {scope, definition} -> coerce_item_definition(value, definition, scope)
+      {scope, definition} -> coerce_item_definition(value, definition, {scope, origin})
     end
   end
 
@@ -898,10 +924,10 @@ defmodule Boxic.DMN.Evaluator do
 
   defp coerce_duration_kind(_duration, type), do: {:error, {:type_error, type}}
 
-  defp coerce_item_definition(value, definition, model, siblings \\ %{}) do
+  defp coerce_item_definition(value, definition, {model, _} = conversion, siblings \\ %{}) do
     context = model_context(model, siblings)
 
-    with {:ok, converted} <- convert_item(value, definition, model),
+    with {:ok, converted} <- convert_item(value, definition, conversion),
          :ok <- check_allowed(converted, definition, context),
          :ok <- check_domain(converted, definition.type_constraint, definition.name, context) do
       {:ok, converted}
@@ -923,10 +949,10 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp convert_item([single] = value, definition, model) do
+  defp convert_item([single] = value, definition, {model, _} = conversion) do
     if unwrap_singleton?(definition, model),
-      do: coerce_item_value(single, definition, model),
-      else: coerce_item_value(value, definition, model)
+      do: coerce_item_value(single, definition, conversion),
+      else: coerce_item_value(value, definition, conversion)
   end
 
   defp convert_item(value, definition, model), do: coerce_item_value(value, definition, model)

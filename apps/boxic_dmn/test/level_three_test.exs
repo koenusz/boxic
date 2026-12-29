@@ -18,6 +18,45 @@ defmodule Boxic.DMN.LevelThreeTest do
     """
   end
 
+  test "binding a FEEL string does not implicitly invoke a constructor" do
+    types = """
+    <itemDefinition name="Amount"><typeRef>number</typeRef></itemDefinition>
+    <itemDefinition name="Invoice"><itemComponent name="amount"><typeRef>Amount</typeRef></itemComponent></itemDefinition>
+    """
+
+    for {type, text} <- [
+          {"number", ~s|"123"|},
+          {"boolean", ~s|"true"|},
+          {"Amount", ~s|["123"]|},
+          {"Invoice", ~s|{amount:"123"}|}
+        ] do
+      body = types <> decision("Result", text, "", ~s|typeRef="#{type}"|)
+      assert {:ok, m} = DMN.load_xml(doc("urn:binding", body))
+      assert {:ok, nil} = DMN.evaluate(m, "Result")
+    end
+
+    body = decision("Result", ~s|number("123")|, "", ~s|typeRef="number"|)
+    assert {:ok, m} = DMN.load_xml(doc("urn:binding", body))
+    assert {:ok, value} = DMN.evaluate(m, "Result")
+    assert Decimal.equal?(value, 123)
+  end
+
+  test "boxed contexts order dependencies through nested lists and reject cycles" do
+    for next <- ["41", "first[1]"] do
+      body = """
+      <decision id="Result" name="Result"><variable name="Result"/><context>
+        <contextEntry><variable name="first"/><list><literalExpression><text>later value + 1</text></literalExpression></list></contextEntry>
+        <contextEntry><variable name="later value"/><literalExpression><text>#{next}</text></literalExpression></contextEntry>
+        <contextEntry><literalExpression><text>first[1]</text></literalExpression></contextEntry>
+      </context></decision>
+      """
+
+      assert {:ok, m} = DMN.load_xml(doc("urn:order", body))
+      assert {:ok, value} = DMN.evaluate(m, "Result")
+      if next == "41", do: assert(Decimal.equal?(value, 42)), else: assert(is_nil(value))
+    end
+  end
+
   defp requires(id),
     do: ~s|<informationRequirement><requiredDecision href="#{id}"/></informationRequirement>|
 
