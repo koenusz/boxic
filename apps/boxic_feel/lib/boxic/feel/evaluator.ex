@@ -218,6 +218,27 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
+  # Rule 7a is also a textual expression (2h). When stored as a value,
+  # an ordered comparison denotes the same range as a one-sided range string.
+  def eval({:unary_test, op, ast}, context) when op in [:lt, :lte, :gt, :gte] do
+    with {:ok, bound} <- eval(ast, context) do
+      if Semantics.kind(bound) in [:number, :string, :date, :time, :date_time, :duration] do
+        lower = op in [:gt, :gte]
+
+        {:ok,
+         %Range{
+           start: if(lower, do: bound, else: :unbounded),
+           end: if(lower, do: :unbounded, else: bound),
+           start_inclusive: op == :gte,
+           end_inclusive: op == :lte
+         }}
+      else
+        Diagnostics.report(:type_error, :range)
+        {:ok, nil}
+      end
+    end
+  end
+
   def eval({:unary_test, operator, operand_ast}, context) do
     with {:ok, operand} <- eval(operand_ast, context) do
       {:ok, {:unary_test_value, operator, operand}}
@@ -1212,6 +1233,12 @@ defmodule Boxic.FEEL.Evaluator do
   end
 
   defp membership_result(value, test), do: membership_candidate(value, test)
+
+  defp membership_candidate(value, {:unary_test_value, :eq, bound}),
+    do: Semantics.equal(value, bound)
+
+  defp membership_candidate(value, {:unary_test_value, :neq, bound}),
+    do: feel_not(Semantics.equal(value, bound))
 
   defp membership_candidate(value, %Range{} = range), do: range_contains?(range, value)
   defp membership_candidate(value, test), do: Semantics.equal(value, test)

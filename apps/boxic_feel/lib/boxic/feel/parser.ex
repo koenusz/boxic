@@ -7,6 +7,10 @@ defmodule Boxic.FEEL.Parser do
   def parse_expression([:some | _] = tokens), do: parse_quantifier(tokens)
   def parse_expression([:every | _] = tokens), do: parse_quantifier(tokens)
   def parse_expression([:function | _] = tokens), do: parse_function(tokens)
+
+  def parse_expression([op | _] = tokens) when op in [:eq, :neq, :lt, :lte, :gt, :gte],
+    do: parse_unary_test(tokens)
+
   def parse_expression(tokens), do: parse_or(tokens)
 
   defp parse_if([:if | rest]) do
