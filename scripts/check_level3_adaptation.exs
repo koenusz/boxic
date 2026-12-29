@@ -36,7 +36,7 @@ differences =
       do: {c.group, c.id, c.expected, actual}
 
 IO.puts("Differences #{inspect(differences)}")
-%{passed: 3536, failed: 7, unsupported: 18} = counts
+%{passed: 3535, failed: 8, unsupported: 18} = counts
 
 true =
   Enum.all?(results, &(&1.status != :unsupported or &1.case.group == "0076-feel-external-java"))
@@ -49,7 +49,11 @@ exp4_old = Decimal.new("54.59815003")
 exp_minus_one_old = Decimal.new("0.36787944")
 log4_old = Decimal.new("1.38629436")
 
+{:ok, legacy_time} = Boxic.FEEL.Time.parse("12:59:01.3-01:00")
+{:ok, component_time} = Boxic.FEEL.Time.parse("12:59:01-01:00")
+
 [
+  {"0007-date-time", "001/Time3", ^legacy_time, ^component_time},
   {"0052-feel-exp-function", "001", ^exp4_old, ^exp4},
   {"0052-feel-exp-function", "002", ^exp_minus_one_old, ^exp_minus_one},
   {"0052-feel-exp-function", "006", ^exp4_old, ^exp4},

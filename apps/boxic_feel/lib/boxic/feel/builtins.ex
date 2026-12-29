@@ -836,10 +836,16 @@ defmodule Boxic.FEEL.Builtins do
     end
   end
 
+  # The DMN 1.5 profile preserves decimal seconds in the component overload.
+  # Table 73 note 2 of 1.6 also converts seconds to an integer.
+  defp component_second(second) do
+    if Semantics.legacy_profile?(), do: {:ok, second}, else: decimal_to_integer(second)
+  end
+
   defp new_time(hour, minute, second, offset) do
     with {:ok, hour} <- decimal_to_integer(hour),
          {:ok, minute} <- decimal_to_integer(minute),
-         {:ok, second} <- decimal_to_integer(second),
+         {:ok, second} <- component_second(second),
          {:ok, zone} <- time_zone(offset),
          {:ok, time} <- FeelTime.new(hour, minute, second, zone) do
       {:ok, time}

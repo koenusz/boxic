@@ -18,6 +18,16 @@ defmodule Boxic.DMN.LevelThreeTest do
     """
   end
 
+  test "the numeric time constructor converts seconds to integers starting in 1.6" do
+    xml = doc("urn:seconds", decision("Result", "time(12,59,1.3).second"))
+
+    for {version, expected} <- [{"20230324", "1.3"}, {"20240513", "1"}] do
+      assert {:ok, model} = DMN.load_xml(String.replace(xml, "20240513", version))
+      assert {:ok, result} = DMN.evaluate(model, "Result")
+      assert Decimal.equal?(result, Decimal.new(expected))
+    end
+  end
+
   test "binding a FEEL string does not implicitly invoke a constructor" do
     types = """
     <itemDefinition name="Amount"><typeRef>number</typeRef></itemDefinition>

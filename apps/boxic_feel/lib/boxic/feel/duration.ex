@@ -27,7 +27,12 @@ defmodule Boxic.FEEL.Duration do
   @spec parse_iso8601(String.t()) :: {:ok, t()} | {:error, :invalid_duration}
   def parse_iso8601(value) when is_binary(value) do
     regex =
-      ~r/^(?<sign>-)?P(?:(?<years>\d+)Y)?(?:(?<months>\d+)M)?(?:(?<days>\d+)D)?(?:T(?:(?<hours>\d+)H)?(?:(?<minutes>\d+)M)?(?:(?<seconds>\d+(?:\.\d*)?)S)?)?$/
+      ~r/\A(?<sign>-)?P(?:
+        (?:(?<years>\d+)Y)?(?:(?<months>\d+)M)?
+        |
+        (?:(?<days>\d+)D)?
+        (?:T(?=[\d.])(?:(?<hours>\d+)H)?(?:(?<minutes>\d+)M)?(?:(?<seconds>\d+(?:\.\d*)?|\.\d+)S)?)?
+      )\z/x
 
     case Regex.named_captures(regex, value) do
       nil ->
@@ -365,6 +370,8 @@ defmodule Boxic.FEEL.Duration do
 
   defp number(nil), do: 0
   defp number(""), do: 0
+
+  defp number("." <> digits), do: Decimal.new("0." <> digits)
 
   defp number(value) do
     if String.contains?(value, "."),
