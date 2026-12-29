@@ -170,13 +170,10 @@ defmodule Boxic.DMN.Document.TableCoverage do
   defp ordered_type(%Decimal{}), do: :number
   defp ordered_type(%Date{}), do: :date
   defp ordered_type(value) when is_binary(value), do: :string
-  defp ordered_type(value) when is_boolean(value), do: :boolean
   defp ordered_type(_), do: nil
 
   # For a discrete order, its minimum and each boundary and successor
   # witness every nonempty cell, including gaps only one day wide.
-  defp cells(:boolean, _), do: [false, true]
-
   defp cells(:date, points) do
     successors =
       for day <- points,
@@ -186,10 +183,24 @@ defmodule Boxic.DMN.Document.TableCoverage do
     Enum.uniq([Date.new!(-999_999_999, 1, 1) | points ++ successors])
   end
 
-  # §10.3.2.3.2 includes U+0000. Appending it gives the least string
-  # strictly greater than a given string in FEEL code point order.
+  # Table 55 pads shorter strings with NUL for ordering, but equality
+  # distinguishes trailing NULs. Sample every literal, an unlisted tied
+  # string and a point strictly between successive ordering boundaries.
   defp cells(:string, points) do
-    Enum.uniq(["" | points ++ Enum.map(points, &(&1 <> <<0>>))])
+    boundaries = ["" | points]
+    width = boundaries |> Enum.map(&byte_size/1) |> Enum.max()
+
+    if (width + 2) * length(boundaries) <= @max_work do
+      extra =
+        for point <- boundaries, suffix <- [0, 1] do
+          padding = :binary.copy(<<0>>, width - byte_size(point))
+          point <> padding <> <<suffix>>
+        end
+
+      Enum.uniq(boundaries ++ extra)
+    else
+      []
+    end
   end
 
   # A literal comparison is constant on each open interval between endpoints.

@@ -176,26 +176,11 @@ defmodule Boxic.FEEL.Tokenizer do
       Regex.match?(~r/^-?\d{4,9}-\d{2}-\d{2}T/, value) ->
         FeelDateTime.parse(value)
 
-      String.contains?(value, ":") ->
-        FeelTime.parse(value)
+      Regex.match?(~r/^-?\d{4,9}-/, value) ->
+        FeelDateTime.parse_date(value)
 
       true ->
-        parse_at_date(value)
-    end
-  end
-
-  defp parse_at_date(value) do
-    case Regex.run(~r/^(-?(?:\d{4}|[1-9]\d{4,8}))-(\d{2})-(\d{2})$/, value,
-           capture: :all_but_first
-         ) do
-      [year, month, day] ->
-        case Date.new(String.to_integer(year), String.to_integer(month), String.to_integer(day)) do
-          {:ok, date} -> {:ok, date}
-          {:error, _reason} -> :error
-        end
-
-      _ ->
-        :error
+        FeelTime.parse(value)
     end
   end
 

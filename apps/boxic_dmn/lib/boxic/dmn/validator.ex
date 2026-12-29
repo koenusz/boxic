@@ -407,7 +407,8 @@ defmodule Boxic.DMN.Validator do
   def missing_texts(%DecisionTable{} = table, owner) do
     expression_errors =
       for input <- table.inputs,
-          not is_binary(input.expression) or String.trim(input.expression) == "",
+          text <- [Model.TableCell.text(input.expression)],
+          not is_binary(text) or String.trim(text) == "",
           do: {:missing_input_expression, owner, input.id}
 
     entry_errors =
@@ -416,7 +417,8 @@ defmodule Boxic.DMN.Validator do
             input_entries: rule.input_entries,
             output_entries: rule.output_entries
           ],
-          {text, index} <- Enum.with_index(entries),
+          {entry, index} <- Enum.with_index(entries),
+          text <- [Model.TableCell.text(entry)],
           not is_binary(text) or String.trim(text) == "",
           do: {:missing_entry_text, rule.id, kind, index}
 
@@ -499,8 +501,18 @@ defmodule Boxic.DMN.Validator do
     language_error(model, expression.expression_language, path)
   end
 
-  defp expression_language_errors(%DecisionTable{}, model, path),
-    do: language_error(model, nil, path)
+  defp expression_language_errors(%DecisionTable{} = table, model, path) do
+    cells =
+      Enum.flat_map(table.inputs, &[&1.expression, &1.allowed_values]) ++
+        Enum.flat_map(table.outputs, &[&1.allowed_values, &1.default_output]) ++
+        Enum.flat_map(table.rules, &(&1.input_entries ++ &1.output_entries))
+
+    cells
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map(&Model.TableCell.language/1)
+    |> Enum.uniq()
+    |> Enum.flat_map(&language_error(model, &1, path))
+  end
 
   defp expression_language_errors(%ContextExpression{entries: entries}, model, path) do
     entries

@@ -1,5 +1,7 @@
 defmodule Boxic.DMN.DecisionTable do
   @moduledoc false
+  alias Boxic.DMN.ContextOrder
+  alias Boxic.DMN.Model.TableCell
   alias Boxic.DMN.Validator
   alias Boxic.DMN.Model.DecisionTable
   alias Boxic.FEEL.Semantics
@@ -118,7 +120,7 @@ defmodule Boxic.DMN.DecisionTable do
   # §8.2.11 orders by every ranked component, left to right. Columns
   # without output values still appear in the result but do not break ties.
   defp order_by_priority(%DecisionTable{outputs: outputs}, results, context) do
-    ranked = Enum.filter(outputs, &is_binary(&1.allowed_values))
+    ranked = Enum.filter(outputs, &is_binary(TableCell.text(&1.allowed_values)))
 
     if ranked == [] do
       {:error, :missing_output_priorities}
@@ -146,7 +148,7 @@ defmodule Boxic.DMN.DecisionTable do
     with {:ok, priorities} <- evaluate_priority_values(values, context) do
       ranked =
         Enum.map(rows, fn {ranks, result} ->
-          value = if is_nil(key), do: result, else: Map.fetch!(result, key)
+          value = if is_nil(key), do: result, else: result && Map.fetch!(result, key)
           rank = Enum.find_index(priorities, &(Semantics.equal(&1, value) == true))
           {[rank | ranks], result}
         end)
@@ -158,7 +160,7 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   defp evaluate_priority_values(values, context) do
-    case Boxic.FEEL.evaluate("[#{values}]", context) do
+    case Boxic.FEEL.evaluate("[#{TableCell.text(values)}]", cell_context(context, values)) do
       {:ok, priorities} when is_list(priorities) -> {:ok, priorities}
       {:ok, _value} -> {:error, :invalid_output_priorities}
       error -> error
@@ -167,7 +169,7 @@ defmodule Boxic.DMN.DecisionTable do
 
   defp evaluate_table_inputs(inputs, context) do
     Enum.reduce_while(inputs, {:ok, []}, fn input, {:ok, values} ->
-      with {:ok, value} <- Boxic.FEEL.evaluate(input.expression, context),
+      with {:ok, value} <- evaluate_cell(input.expression, context),
            {:ok, allowed} <- input_allowed(input.allowed_values, value, context) do
         {:cont, {:ok, values ++ [{value, allowed}]}}
       else
@@ -193,7 +195,12 @@ defmodule Boxic.DMN.DecisionTable do
   defp rule_matches?(rule, input_values, context) do
     Enum.zip(rule.input_entries, input_values)
     |> Enum.reduce_while({:ok, true}, fn {test, {value, domain}}, {:ok, true} ->
-      case matches_entry(String.trim(test), value, domain, context) do
+      case matches_entry(
+             String.trim(TableCell.text(test)),
+             value,
+             domain,
+             cell_context(context, test)
+           ) do
         {:ok, true} -> {:cont, {:ok, true}}
         {:ok, false} -> {:halt, {:ok, false}}
         {:error, _reason} = error -> {:halt, error}
@@ -210,6 +217,19 @@ defmodule Boxic.DMN.DecisionTable do
 
   defp matches_entry(test, value, _, context), do: evaluate_unary_tests(test, value, context)
 
+  defp cell_context(context, %TableCell{expression_language: language}),
+    do: Boxic.FEEL.put_dialect(context, Boxic.FEEL.dialect_for_language(language))
+
+  defp cell_context(context, _), do: context
+
+  defp evaluate_cell(cell, context),
+    do: Boxic.FEEL.evaluate(TableCell.text(cell), cell_context(context, cell))
+
+  defp evaluate_unary_tests(%TableCell{text: nil}, _, _), do: {:ok, false}
+
+  defp evaluate_unary_tests(%TableCell{text: text} = cell, value, context),
+    do: evaluate_unary_tests(text, value, cell_context(context, cell))
+
   defp evaluate_unary_tests(text, value, context) do
     case Boxic.FEEL.evaluate_unary_test(text, value, context) do
       {:ok, result} -> {:ok, result == true}
@@ -217,34 +237,42 @@ defmodule Boxic.DMN.DecisionTable do
     end
   end
 
-  defp evaluate_rule_outputs(rule, outputs, context) do
-    with {:ok, values} <- evaluate_output_entries(rule.output_entries, outputs, context) do
-      shape_output(outputs, values)
-    end
-  end
+  defp evaluate_rule_outputs(rule, outputs, context),
+    do: evaluate_output_entries(rule.output_entries, outputs, context)
 
   defp evaluate_default_outputs(outputs, context) do
     defaults = Enum.map(outputs, & &1.default_output)
 
-    if Enum.all?(defaults, &is_binary/1) do
-      with {:ok, values} <- evaluate_output_entries(defaults, outputs, context),
-           do: shape_output(outputs, values)
-    else
-      {:ok, nil}
+    if Enum.all?(defaults, &is_binary(TableCell.text(&1))),
+      do: evaluate_output_entries(defaults, outputs, context),
+      else: {:ok, nil}
+  end
+
+  defp evaluate_output_entries([cell], [output], context),
+    do: evaluate_output(cell, output, context)
+
+  defp evaluate_output_entries(entries, outputs, {scope, convert, domain}) do
+    case ContextOrder.order_outputs(outputs, entries, scope) do
+      {:ok, ordered} ->
+        Enum.reduce_while(ordered, {:ok, %{}}, fn {output, cell}, {:ok, result} ->
+          context = {Map.merge(scope, result), convert, domain}
+
+          case evaluate_output(cell, output, context) do
+            {:ok, value} -> {:cont, {:ok, Map.put(result, output.name, value)}}
+            {:error, _} = error -> {:halt, error}
+          end
+        end)
+
+      :cycle ->
+        Boxic.FEEL.Diagnostics.report(:cyclic_context, :context)
+        {:ok, nil}
     end
   end
 
-  defp evaluate_output_entries(entries, outputs, {scope, convert, domain}) do
-    Enum.reduce_while(Enum.zip(entries, outputs), {:ok, []}, fn {expression, output},
-                                                                {:ok, values} ->
-      with {:ok, value} <- Boxic.FEEL.evaluate(expression, scope),
-           {:ok, value} <- convert.(value, output.type_ref),
-           {:ok, value} <- check_output(domain, output.allowed_values, value, scope) do
-        {:cont, {:ok, values ++ [value]}}
-      else
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
+  defp evaluate_output(cell, output, {scope, convert, domain}) do
+    with {:ok, value} <- evaluate_cell(cell, scope),
+         {:ok, value} <- convert.(value, output.type_ref),
+         do: check_output(domain, output.allowed_values, value, scope)
   end
 
   defp check_output(:rank, _, value, _), do: {:ok, value}
@@ -262,15 +290,5 @@ defmodule Boxic.DMN.DecisionTable do
       error ->
         error
     end
-  end
-
-  defp shape_output([_output], [value]), do: {:ok, value}
-
-  defp shape_output(outputs, values) do
-    names = Enum.map(outputs, &(&1.name || &1.label))
-
-    if Enum.all?(names, &is_binary/1),
-      do: {:ok, names |> Enum.zip(values) |> Map.new()},
-      else: {:error, :unnamed_multiple_outputs}
   end
 end

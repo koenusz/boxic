@@ -9,7 +9,7 @@ defmodule Boxic.FEEL.ContextOrder do
 
     dependencies =
       Map.new(entries, fn {name, expr} ->
-        refs = references(expr, MapSet.new())
+        refs = references(expr)
         refs = if Map.has_key?(outer, name), do: MapSet.delete(refs, name), else: refs
         {name, Enum.filter(refs, &Map.has_key?(local, &1))}
       end)
@@ -37,6 +37,8 @@ defmodule Boxic.FEEL.ContextOrder do
         {Map.put(marks, key, :done), [key | order]}
     end
   end
+
+  def references(expr), do: references(expr, MapSet.new())
 
   defp references({:identifier, name}, bound) do
     if MapSet.member?(bound, name), do: MapSet.new(), else: MapSet.new([name])

@@ -144,7 +144,7 @@ defmodule Boxic.DMN.XMLData do
 
   defp parse(text, :number), do: Boxic.FEEL.Numeric.parse(text)
 
-  defp parse(text, :date), do: Date.from_iso8601(text)
+  defp parse(text, :date), do: Boxic.FEEL.DateTime.parse_date(text)
   defp parse(text, :date_time), do: Boxic.FEEL.DateTime.parse(text)
   defp parse(text, :time), do: Boxic.FEEL.Time.parse(text)
   defp parse(text, :duration), do: Boxic.FEEL.Duration.parse_iso8601(text)

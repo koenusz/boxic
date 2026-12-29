@@ -389,6 +389,29 @@ defmodule Boxic.DMN.Model.DecisionTable do
         }
 end
 
+defmodule Boxic.DMN.Model.TableCell do
+  @moduledoc """
+  A table expression or unary test with a local language declaration.
+  Cells that inherit the definitions language remain plain strings.
+  """
+  @enforce_keys [:text, :expression_language]
+  defstruct [:text, :expression_language]
+
+  @type t :: String.t() | %__MODULE__{text: String.t() | nil, expression_language: String.t()}
+
+  @doc false
+  def text(%__MODULE__{text: text}), do: text
+  def text(text), do: text
+
+  @doc false
+  def replace_text(%__MODULE__{} = cell, text), do: %{cell | text: text}
+  def replace_text(_, text), do: text
+
+  @doc false
+  def language(%__MODULE__{expression_language: language}), do: language
+  def language(_), do: nil
+end
+
 defmodule Boxic.DMN.Model.InputClause do
   @moduledoc "Normalized decision-table input clause."
   defstruct [:id, :label, :expression, :type_ref, :allowed_values]
@@ -396,9 +419,9 @@ defmodule Boxic.DMN.Model.InputClause do
   @type t :: %__MODULE__{
           id: String.t() | nil,
           label: String.t() | nil,
-          expression: String.t() | nil,
+          expression: Boxic.DMN.Model.TableCell.t() | nil,
           type_ref: String.t() | nil,
-          allowed_values: String.t() | nil
+          allowed_values: Boxic.DMN.Model.TableCell.t() | nil
         }
 end
 
@@ -411,8 +434,8 @@ defmodule Boxic.DMN.Model.OutputClause do
           name: String.t() | nil,
           label: String.t() | nil,
           type_ref: String.t() | nil,
-          allowed_values: String.t() | nil,
-          default_output: String.t() | nil
+          allowed_values: Boxic.DMN.Model.TableCell.t() | nil,
+          default_output: Boxic.DMN.Model.TableCell.t() | nil
         }
 end
 
@@ -422,8 +445,8 @@ defmodule Boxic.DMN.Model.DecisionRule do
 
   @type t :: %__MODULE__{
           id: String.t() | nil,
-          input_entries: [String.t()],
-          output_entries: [String.t()],
+          input_entries: [Boxic.DMN.Model.TableCell.t()],
+          output_entries: [Boxic.DMN.Model.TableCell.t()],
           annotation_entries: [String.t() | nil]
         }
 end

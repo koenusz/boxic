@@ -58,5 +58,5 @@ defmodule Boxic.FEEL.Range do
   defp ordered?(:unbounded, :unbounded), do: false
   defp ordered?(:unbounded, _), do: true
   defp ordered?(_, :unbounded), do: true
-  defp ordered?(a, b), do: Boxic.FEEL.Semantics.compare(a, b) in [:lt, :eq]
+  defp ordered?(a, b), do: Boxic.FEEL.Semantics.order_test(:lte, a, b) == true
 end

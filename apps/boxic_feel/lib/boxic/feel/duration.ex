@@ -147,6 +147,17 @@ defmodule Boxic.FEEL.Duration do
 
   def scale(%__MODULE__{}, _factor), do: :error
 
+  @doc false
+  def divide(%__MODULE__{} = duration, %Decimal{coef: coef} = divisor)
+      when is_integer(coef) and coef > 0 do
+    # Divide directly. Multiplying three months by a rounded third drops
+    # the result below one month before the integral conversion.
+    quotient = Decimal.div(scalable(duration), divisor)
+    if representable?(quotient), do: {:ok, scaled(duration, quotient)}, else: :error
+  end
+
+  def divide(%__MODULE__{}, _), do: :error
+
   defp scalable(%__MODULE__{kind: :year_month, months: months}), do: Decimal.new(months)
   defp scalable(%__MODULE__{seconds: seconds}), do: decimal(seconds)
 
@@ -248,6 +259,15 @@ defmodule Boxic.FEEL.Duration do
     time_marker = if time_part == "", do: "", else: "T"
     sign <> "P" <> date_part <> time_marker <> time_part
   end
+
+  @doc false
+  def shift_date(date, duration) do
+    result = add_to_date(date, duration)
+    if valid_date?(result), do: {:ok, result}, else: :error
+  end
+
+  @doc false
+  def valid_date?(%Date{year: year}), do: year in -999_999_999..999_999_999
 
   @doc """
   Adds a duration to an Elixir date.

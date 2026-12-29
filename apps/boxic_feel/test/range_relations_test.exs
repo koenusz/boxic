@@ -561,7 +561,7 @@ defmodule Boxic.FEEL.RangeRelationsTest do
     end
   end
 
-  describe "range functions order numbers, strings, dates, and booleans" do
+  describe "range functions order numbers, strings and dates" do
     for {expression, expected} <- [
           {~S|before(1, 10)|, "true"},
           {~S|before(1.0, 1)|, "false"},
@@ -575,11 +575,9 @@ defmodule Boxic.FEEL.RangeRelationsTest do
           {~S|includes([date("2020-01-01")..date("2020-12-31")], date("2020-06-15"))|, "true"},
           {~S|includes(["a".."m"], "c")|, "true"},
           {~S|includes(["a".."m"], "z")|, "false"},
-          # The specification gives booleans no order. They keep the order `false < true` that
-          # `<` and `in` have always given them.
-          {~S|before(false, true)|, "true"},
-          {~S|before(true, false)|, "false"},
-          {~S|false < true|, "true"}
+          {~S|before(false, true)|, "null"},
+          {~S|before(true, false)|, "null"},
+          {~S|false < true|, "null"}
         ] do
       test expression do
         assert eval(unquote(expression)) == unquote(expected)

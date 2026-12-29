@@ -11,7 +11,7 @@ defmodule Boxic.FEEL.Time do
   FEEL requires all of those distinctions. In particular, a floating time is
   not interchangeable with a zoned time, and an IANA zone name must be retained
   even when an offset can be resolved for comparison. Seconds are therefore
-  stored as `Decimal` for up to nanosecond precision, while `zone` explicitly
+  stored as `Decimal` to retain fractional seconds, while `zone` explicitly
   records floating, numeric-offset, or named-zone identity.
 
   Named-zone validation uses the IANA database through `tz`; the value
@@ -84,7 +84,7 @@ defmodule Boxic.FEEL.Time do
       if zone == "Z" or String.starts_with?(zone, ["+", "-", "@"]), do: zone, else: "@" <> zone
 
     case parse_zone(zone_text) do
-      {:ok, parsed} when parsed != :floating -> {:ok, %{time | zone: parsed}}
+      {:ok, parsed} when parsed != :floating -> new(time.hour, time.minute, time.second, parsed)
       _ -> :error
     end
   end

@@ -100,10 +100,10 @@ defmodule Boxic.FEEL.UnaryTestsTest do
       assert unary(~S|< duration("PT2H")|, hour) == "true"
     end
 
-    test "booleans are ordered, as they are by `<`" do
-      assert unary("< true", false) == "true"
-      assert unary("< true", true) == "false"
-      assert eval(~S|true < true|) == "false"
+    test "booleans have no order under Table 55" do
+      assert unary("< true", false) == "null"
+      assert unary("< true", true) == "null"
+      assert eval(~S|true < true|) == "null"
       assert unary("< true", d(5)) == "null"
     end
 

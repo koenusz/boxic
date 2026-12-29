@@ -364,8 +364,11 @@ defmodule Boxic.DMN.XML.Writer do
     input_expression =
       element(
         "inputExpression",
-        attrs([{"typeRef", input.type_ref}]),
-        optional_text_element(input.expression)
+        attrs([
+          {"typeRef", input.type_ref},
+          {"expressionLanguage", Model.TableCell.language(input.expression)}
+        ]),
+        optional_text_element(Model.TableCell.text(input.expression))
       )
 
     element(
@@ -427,7 +430,12 @@ defmodule Boxic.DMN.XML.Writer do
   defp optional_text_container(name, value), do: [text_container(name, value)]
 
   defp text_container(name, value),
-    do: element(name, [], [element("text", [], [{:text, value}])])
+    do:
+      element(
+        name,
+        attrs([{"expressionLanguage", Model.TableCell.language(value)}]),
+        optional_text_element(Model.TableCell.text(value))
+      )
 
   defp attrs(values), do: Enum.reject(values, fn {_name, value} -> is_nil(value) end)
 

@@ -262,20 +262,8 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp eval_box(%Relation{} = relation, context, model) do
-    names = Enum.map(relation.columns, & &1.name)
-
-    relation.rows
-    |> Enum.reduce_while({:ok, []}, fn row, {:ok, results} ->
-      case Enum.reduce_while(row, {:ok, []}, fn expression, {:ok, values} ->
-             case evaluate_expression(expression, context, model) do
-               {:ok, value} -> {:cont, {:ok, values ++ [value]}}
-               {:error, _reason} = error -> {:halt, error}
-             end
-           end) do
-        {:ok, values} -> {:cont, {:ok, results ++ [Map.new(Enum.zip(names, values))]}}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
+    rows = Enum.map(relation.rows, &Boxic.DMN.ContextOrder.row(relation.columns, &1))
+    eval_box(%ListExpression{items: rows}, context, model)
   end
 
   defp eval_box(%ListExpression{items: items}, context, model) do
@@ -309,9 +297,13 @@ defmodule Boxic.DMN.Evaluator do
   defp eval_box(%FilterExpression{} = expression, context, model) do
     with {:ok, source} <- evaluate_collection(expression.source, context, model) do
       Enum.reduce_while(source, {:ok, []}, fn item, {:ok, result} ->
-        case evaluate_expression(expression.match, bind_boxed_item(context, item), model) do
+        case evaluate_expression(
+               expression.match,
+               Boxic.FEEL.Evaluator.bind_item_context(context, item),
+               model
+             ) do
           {:ok, true} -> {:cont, {:ok, result ++ [item]}}
-          {:ok, false} -> {:cont, {:ok, result}}
+          {:ok, value} when value in [false, nil] -> {:cont, {:ok, result}}
           {:ok, _value} -> {:halt, {:error, {:type_error, :boolean}}}
           {:error, _reason} = error -> {:halt, error}
         end
@@ -384,11 +376,6 @@ defmodule Boxic.DMN.Evaluator do
     end)
   end
 
-  defp bind_boxed_item(context, item) when is_map(item) and not is_struct(item),
-    do: Map.merge(context, Map.put(item, "item", item))
-
-  defp bind_boxed_item(context, item), do: Map.put(context, "item", item)
-
   defp evaluate_context(%ContextExpression{entries: entries}, outer_context, model) do
     case Boxic.DMN.ContextOrder.order(entries, outer_context) do
       {:ok, ordered} ->
@@ -460,6 +447,7 @@ defmodule Boxic.DMN.Evaluator do
        ) do
     with {:ok, dependency} <- fetch_reference(model, model.decisions, :decision, id) do
       {scope, local} = reference_scope(model, id, context)
+      memo = imported_input(model, scope, dependency, context, memo)
 
       with {:ok, value, memo} <- evaluate_decision(scope, dependency, local, memo, visiting) do
         {:ok, bind_reference_value(context, dependency, value, id, model), memo}
@@ -515,6 +503,23 @@ defmodule Boxic.DMN.Evaluator do
 
   defp resolve_requirement(_model, requirement, _context, _memo, _visiting),
     do: {:error, {:invalid_information_requirement, requirement}}
+
+  # The 1.5 host interface accepts explicitly namespace-qualified imported
+  # decision inputs. Never infer them from local names, aliases or XML IDs.
+  defp imported_input(%{source_profile: :dmn_1_5} = model, scope, decision, context, memo) do
+    namespace = scope.definitions.namespace
+    name = decision.name
+
+    case context do
+      %{^namespace => %{^name => value}} when namespace != model.definitions.namespace ->
+        Map.put_new(memo, {namespace, decision.id}, value)
+
+      _ ->
+        memo
+    end
+  end
+
+  defp imported_input(_, _, _, _, memo), do: memo
 
   defp fetch_reference(model, index, kind, id) do
     key = if is_binary(id), do: Imports.reference_key(model, id)

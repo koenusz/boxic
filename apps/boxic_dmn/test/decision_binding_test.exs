@@ -35,6 +35,34 @@ defmodule Boxic.DMN.DecisionBindingTest do
     end
   end
 
+  test "explicit imported decision inputs are limited to the DMN 1.5 host profile" do
+    for {version, expected} <- [{"20230324", 9}, {"20240513", 11}] do
+      ns = "https://www.omg.org/spec/DMN/#{version}/MODEL/"
+
+      imported = """
+      <definitions xmlns="#{ns}" name="Other" namespace="urn:b">
+        <decision id="d" name="A"><variable name="A" typeRef="number"/>
+          <literalExpression><text>7</text></literalExpression></decision>
+      </definitions>
+      """
+
+      xml = """
+      <definitions xmlns="#{ns}" name="Root" namespace="urn:a">
+        <import name="b" namespace="urn:b" importType="#{ns}"/>
+        <inputData id="x" name="A"><variable name="A" typeRef="number"/></inputData>
+        <decision id="total" name="Total"><variable name="Total" typeRef="number"/>
+          <informationRequirement><requiredInput href="#x"/></informationRequirement>
+          <informationRequirement><requiredDecision href="urn:b#d"/></informationRequirement>
+          <literalExpression><text>A + b.A</text></literalExpression></decision>
+      </definitions>
+      """
+
+      assert {:ok, model} = DMN.load_xml(xml, imports: %{"urn:b" => imported})
+      inputs = %{"A" => Decimal.new(4), "urn:b" => %{"A" => Decimal.new(5)}}
+      assert {:ok, %Decimal{coef: ^expected}} = DMN.evaluate(model, "Total", inputs)
+    end
+  end
+
   test "missing host components have the same behavior with or without an XML id" do
     for marker <- ["", ~s|id="info"|] do
       model =

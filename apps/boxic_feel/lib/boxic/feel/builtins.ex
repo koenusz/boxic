@@ -262,7 +262,9 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, identical?(left, right)}
 
       {"is", args} when length(args) != 2 ->
-        {:ok, false}
+        if Semantics.legacy_profile?(),
+          do: {:ok, false},
+          else: {:error, err(:arity_error, "is requires two positional arguments")}
 
       {"day_of_year", [value]} ->
         with {:ok, date} <- calendar_date(value), do: {:ok, Decimal.new(Date.day_of_year(date))}
@@ -418,10 +420,10 @@ defmodule Boxic.FEEL.Builtins do
           else: {:error, err(:type_error, "value outside function domain")}
 
       {"even", [%Decimal{} = value]} ->
-        {:ok, Decimal.equal?(Decimal.rem(value, Decimal.new(2)), Decimal.new(0))}
+        {:ok, even_number?(value)}
 
       {"odd", [%Decimal{} = value]} ->
-        {:ok, not Decimal.equal?(Decimal.rem(value, Decimal.new(2)), Decimal.new(0))}
+        {:ok, not even_number?(value)}
 
       {name, [nil]} when name in ["sqrt", "exp", "log", "even", "odd", "product"] ->
         {:error, err(:type_error, "numeric argument required")}
@@ -460,13 +462,13 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, Decimal.round(value)}
 
       {"floor", [%Decimal{} = value]} ->
-        {:ok, Decimal.round(value, 0, :floor)}
+        round_at_scale(value, Decimal.new(0), :floor)
 
       {"floor", [%Decimal{} = value, %Decimal{} = scale]} ->
         round_at_scale(value, scale, :floor)
 
       {"ceiling", [%Decimal{} = value]} ->
-        {:ok, Decimal.round(value, 0, :ceiling)}
+        round_at_scale(value, Decimal.new(0), :ceiling)
 
       {"ceiling", [%Decimal{} = value, %Decimal{} = scale]} ->
         round_at_scale(value, scale, :ceiling)
@@ -628,13 +630,23 @@ defmodule Boxic.FEEL.Builtins do
       else: {:ok, value}
   end
 
-  defp decimal_modulo(dividend, divisor) do
-    if Decimal.equal?(divisor, Decimal.new(0)) do
-      {:error, err(:type_error, "value outside function domain")}
-    else
-      quotient = dividend |> Decimal.div(divisor) |> Decimal.round(0, :floor)
-      {:ok, Decimal.sub(dividend, Decimal.mult(divisor, quotient))}
-    end
+  defp even_number?(%Decimal{exp: exp}) when exp > 0, do: true
+  defp even_number?(value), do: exact_modulo(value, Decimal.new(2)).coef == 0
+
+  defp decimal_modulo(_, %Decimal{coef: 0}),
+    do: {:error, err(:type_error, "value outside function domain")}
+
+  defp decimal_modulo(dividend, divisor), do: {:ok, exact_modulo(dividend, divisor)}
+
+  # Table 77 requires the sign of the divisor. Compute the integer remainder
+  # at a common decimal scale so a rounded quotient cannot change it.
+  defp exact_modulo(%Decimal{exp: x} = a, %Decimal{exp: y} = b)
+       when x in -6176..6144 and y in -6176..6144 do
+    exp = min(x, y)
+    dividend = a.sign * a.coef * Integer.pow(10, x - exp)
+    divisor = b.sign * b.coef * Integer.pow(10, y - exp)
+    remainder = Integer.mod(dividend, divisor)
+    Decimal.new(b.sign, abs(remainder), exp) |> Decimal.apply_context()
   end
 
   @parameters %{
@@ -734,6 +746,33 @@ defmodule Boxic.FEEL.Builtins do
   defp signatures(name) when name in @range_relations, do: [~w(range1 range2)]
   defp signatures(name), do: Map.get(@parameters, name, [])
 
+  # These functions have a shorter overload or an optional trailing
+  # parameter. Preserve its default when selecting a named signature.
+  @optional_tail ~w(substring replace matches string_join sublist floor ceiling
+                    round_up round_down round_half_up round_half_down time)
+
+  defp named_values(name, parameters, supplied) do
+    formals =
+      cond do
+        Semantics.legacy_profile?() ->
+          Enum.reverse(parameters)
+          |> Enum.drop_while(&(not Map.has_key?(supplied, &1)))
+          |> Enum.reverse()
+
+        name == "number" and Map.keys(supplied) == ["from"] ->
+          ["from"]
+
+        name in @optional_tail and not Map.has_key?(supplied, List.last(parameters)) ->
+          Enum.drop(parameters, -1)
+
+        true ->
+          parameters
+      end
+
+    # Table 64 binds every unsupplied formal of the selected signature to null.
+    Enum.map(formals, &Map.get(supplied, &1))
+  end
+
   defp normalize_named_args(name, args) do
     signatures = signatures(name)
 
@@ -754,17 +793,7 @@ defmodule Boxic.FEEL.Builtins do
 
       if parameters != nil and length(names) == length(Enum.uniq(names)) and
            not invalid_context_key? do
-        values_by_name = Map.new(entries)
-        # Only trailing omissions shorten the call. A gap must not discard
-        # subsequent named arguments, e.g. number(from: ..., decimal separator: ...).
-        values =
-          parameters
-          |> Enum.reverse()
-          |> Enum.drop_while(&(not Map.has_key?(values_by_name, &1)))
-          |> Enum.reverse()
-          |> Enum.map(&Map.get(values_by_name, &1))
-
-        {:ok, values}
+        {:ok, named_values(name, parameters, Map.new(entries))}
       else
         {:error, err(:arity_error, "invalid named arguments for #{name}")}
       end
@@ -800,17 +829,9 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   defp parse_date_only(value) do
-    case Regex.run(~r/^(-?(?:\d{4}|[1-9]\d{4,8}))-(\d{2})-(\d{2})$/, value,
-           capture: :all_but_first
-         ) do
-      [year, month, day] ->
-        case Date.new(String.to_integer(year), String.to_integer(month), String.to_integer(day)) do
-          {:ok, date} -> {:ok, date}
-          _ -> {:error, err(:evaluation_error, "invalid date literal")}
-        end
-
-      _ ->
-        {:error, err(:evaluation_error, "invalid date literal")}
+    case FeelDateTime.parse_date(value) do
+      {:ok, date} -> {:ok, date}
+      :error -> {:error, err(:evaluation_error, "invalid date literal")}
     end
   end
 
@@ -1111,7 +1132,7 @@ defmodule Boxic.FEEL.Builtins do
   # other, such as a number and a string, or two durations of different kinds, give null, and
   # so does an item that has no order at all, such as a list or a context.
   defp extreme([first | rest], wanted) do
-    if Semantics.kind(first) == nil do
+    if Semantics.compare(first, first) == :not_comparable do
       {:ok, nil}
     else
       Enum.reduce_while(rest, {:ok, first}, fn value, {:ok, current} ->
@@ -1675,6 +1696,7 @@ defmodule Boxic.FEEL.Builtins do
 
   # `<`, `=`, and `>` of two endpoints, or null when they have no order.
   defp lt(left, right), do: ordered?(left, right, :lt)
+  defp eq(left, right) when is_binary(left) and is_binary(right), do: left == right
   defp eq(left, right), do: ordered?(left, right, :eq)
   defp gt(left, right), do: ordered?(left, right, :gt)
 

@@ -16,9 +16,32 @@ defmodule Boxic.DMN.ContextOrder do
     end
   end
 
+  # A relation row and a compound output row each define a local context.
+  # Preserve its boundary when projecting a box nested inside another context.
+  def row(columns, expressions) do
+    entries =
+      Enum.zip_with(columns, expressions, fn column, expression ->
+        variable = %Model.Variable{name: column.name, type_ref: column.type_ref}
+        %Model.ContextEntry{variable: variable, expression: expression}
+      end)
+
+    %Model.ContextExpression{entries: entries}
+  end
+
+  def order_outputs(columns, cells, scope) do
+    {:context, expressions} = project_outputs(columns, cells, scope)
+    by_name = Map.new(Enum.zip(columns, cells), fn {column, _} = pair -> {column.name, pair} end)
+
+    with {:ok, ordered} <- FEEL.ContextOrder.order(expressions, scope) do
+      {:ok, Enum.map(ordered, fn {name, _} -> Map.fetch!(by_name, name) end)}
+    end
+  end
+
   defp project(%Model.LiteralExpression{text: text}, scope), do: parse(text, scope)
   defp project(%Model.ListExpression{items: items}, scope), do: project(items, scope)
-  defp project(%Model.Relation{rows: rows}, scope), do: project(rows, scope)
+
+  defp project(%Model.Relation{columns: columns, rows: rows}, scope),
+    do: Enum.map(rows, &project(row(columns, &1), scope))
 
   defp project(%Model.ContextExpression{entries: entries}, scope) do
     inner =
@@ -57,15 +80,16 @@ defmodule Boxic.DMN.ContextOrder do
 
   defp project(%Model.DecisionTable{} = table, scope) do
     [
-      Enum.map(table.inputs, &[parse(&1.expression, scope), unary(&1.allowed_values, scope)]),
       Enum.map(
-        table.outputs,
-        &[parse(&1.default_output, scope), unary(&1.allowed_values, scope)]
+        table.inputs,
+        &[parse(Model.TableCell.text(&1.expression), scope), unary(&1.allowed_values, scope)]
       ),
+      Enum.map(table.outputs, &unary(&1.allowed_values, scope)),
+      project_outputs(table.outputs, Enum.map(table.outputs, & &1.default_output), scope),
       Enum.map(table.rules, fn rule ->
         [
           Enum.map(rule.input_entries, &unary(&1, scope)),
-          Enum.map(rule.output_entries, &parse(&1, scope))
+          project_outputs(table.outputs, rule.output_entries, scope)
         ]
       end)
     ]
@@ -73,6 +97,20 @@ defmodule Boxic.DMN.ContextOrder do
 
   defp project(items, scope) when is_list(items), do: Enum.map(items, &project(&1, scope))
   defp project(_, _), do: nil
+
+  defp project_outputs([_], cells, scope),
+    do: Enum.map(cells, &parse(Model.TableCell.text(&1), scope))
+
+  defp project_outputs(columns, cells, scope) do
+    inner = Map.merge(scope, Map.new(columns, &{&1.name, nil}))
+
+    {:context,
+     Enum.zip_with(columns, cells, fn column, cell ->
+       {column.name, parse(Model.TableCell.text(cell), inner)}
+     end)}
+  end
+
+  defp unary(%Model.TableCell{text: text}, scope), do: unary(text, scope)
 
   defp unary(text, scope) when is_binary(text) do
     with {:ok, tokens} <- FEEL.Tokenizer.tokens(text, scope),

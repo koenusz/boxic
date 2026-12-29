@@ -72,7 +72,12 @@ defmodule Boxic.DMN.XML.Loader do
     "literalExpression" => ~w(id typeRef expressionLanguage),
     "decisionTable" => ~w(id hitPolicy aggregation outputLabel),
     "input" => ~w(id label),
-    "inputExpression" => ~w(typeRef),
+    "inputExpression" => ~w(typeRef expressionLanguage),
+    "inputValues" => ~w(expressionLanguage),
+    "outputValues" => ~w(expressionLanguage),
+    "defaultOutputEntry" => ~w(expressionLanguage),
+    "inputEntry" => ~w(expressionLanguage),
+    "outputEntry" => ~w(expressionLanguage),
     "output" => ~w(id name label typeRef),
     "rule" => ~w(id),
     "annotation" => ~w(name),
@@ -960,15 +965,28 @@ defmodule Boxic.DMN.XML.Loader do
   defp normalize_hit_policy(nil), do: "UNIQUE"
   defp normalize_hit_policy(value), do: String.replace(value, " ", "_")
 
+  defp table_cell(node, name) do
+    node |> nodes("./*[local-name()='#{name}']") |> List.first() |> table_cell()
+  end
+
+  defp table_cell(nil), do: nil
+
+  defp table_cell(node) do
+    case attr(node, "expressionLanguage") do
+      nil -> text_child(node)
+      language -> %Model.TableCell{text: text_child(node), expression_language: language}
+    end
+  end
+
   defp parse_input_clause(node) do
     expression = node |> nodes("./*[local-name()='inputExpression']") |> List.first()
 
     %InputClause{
       id: attr(node, "id"),
       label: attr(node, "label"),
-      expression: expression && text_child(expression),
+      expression: table_cell(expression),
       type_ref: expression && attr(expression, "typeRef"),
-      allowed_values: child_text(node, "inputValues")
+      allowed_values: table_cell(node, "inputValues")
     }
   end
 
@@ -978,18 +996,18 @@ defmodule Boxic.DMN.XML.Loader do
       name: attr(node, "name"),
       label: attr(node, "label"),
       type_ref: attr(node, "typeRef"),
-      allowed_values: child_text(node, "outputValues"),
-      default_output: child_text(node, "defaultOutputEntry")
+      allowed_values: table_cell(node, "outputValues"),
+      default_output: table_cell(node, "defaultOutputEntry")
     }
   end
 
   defp parse_decision_rule(node) do
     %DecisionRule{
       id: attr(node, "id"),
-      input_entries: Enum.map(nodes(node, "./*[local-name()='inputEntry']"), &text_child/1),
+      input_entries: Enum.map(nodes(node, "./*[local-name()='inputEntry']"), &table_cell/1),
       annotation_entries:
         Enum.map(nodes(node, "./*[local-name()='annotationEntry']"), &text_child/1),
-      output_entries: Enum.map(nodes(node, "./*[local-name()='outputEntry']"), &text_child/1)
+      output_entries: Enum.map(nodes(node, "./*[local-name()='outputEntry']"), &table_cell/1)
     }
   end
 

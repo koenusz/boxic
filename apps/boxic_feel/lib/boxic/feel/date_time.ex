@@ -39,10 +39,13 @@ defmodule Boxic.FEEL.DateTime do
   def parse(value) when is_binary(value) do
     case String.split(value, "T", parts: 2) do
       [date_part, time_part] ->
-        with {:ok, date} <- parse_date(date_part),
+        with {:ok, date} <- calendar_date(date_part),
              {:ok, date, time_part} <- normalize_end_of_day(date, time_part),
+             true <- Duration.valid_date?(date),
              {:ok, time} <- FeelTime.parse(time_part) do
           {:ok, new(date, time)}
+        else
+          _ -> :error
         end
 
       _ ->
@@ -50,8 +53,11 @@ defmodule Boxic.FEEL.DateTime do
     end
   end
 
-  defp normalize_end_of_day(date, "24:00:00" <> zone),
-    do: {:ok, Date.add(date, 1), "00:00:00" <> zone}
+  defp normalize_end_of_day(date, "24:00:00" <> zone) do
+    if Regex.match?(~r/^\.\d*[1-9]/, zone),
+      do: :error,
+      else: {:ok, Date.add(date, 1), "00:00:00" <> zone}
+  end
 
   defp normalize_end_of_day(_date, "24:" <> _rest), do: :error
   defp normalize_end_of_day(date, time), do: {:ok, date, time}
@@ -87,7 +93,8 @@ defmodule Boxic.FEEL.DateTime do
   """
   @spec add_duration(t(), Duration.t()) :: {:ok, t()} | :error
   def add_duration(%__MODULE__{} = value, %Duration{kind: :year_month} = duration) do
-    {:ok, %{value | date: Duration.add_to_date(value.date, duration)}}
+    with {:ok, date} <- Duration.shift_date(value.date, duration),
+         do: {:ok, %{value | date: date}}
   end
 
   def add_duration(
@@ -99,9 +106,10 @@ defmodule Boxic.FEEL.DateTime do
       )
       when year > 0 do
     with {:ok, datetime} <- to_elixir_datetime(value, zone),
-         {whole_seconds, fraction} = Duration.split_seconds(seconds),
+         {whole_seconds, fraction} = shift_seconds(value.time.second, seconds),
          shifted <-
            DateTime.add(datetime, whole_seconds, :second, Tz.TimeZoneDatabase),
+         true <- Duration.valid_date?(DateTime.to_date(shifted)),
          {:ok, result} <- from_elixir_datetime(shifted, fraction) do
       {:ok, result}
     else
@@ -112,12 +120,21 @@ defmodule Boxic.FEEL.DateTime do
   def add_duration(%__MODULE__{} = value, %Duration{kind: :day_time, seconds: seconds}) do
     total = Decimal.add(FeelTime.local_seconds(value.time), decimal(seconds))
 
-    {:ok,
-     %{
-       value
-       | date: Date.add(value.date, Duration.floor_days(total)),
-         time: FeelTime.add_seconds(value.time, seconds)
-     }}
+    date = Date.add(value.date, Duration.floor_days(total))
+
+    if Duration.valid_date?(date),
+      do: {:ok, %{value | date: date, time: FeelTime.add_seconds(value.time, seconds)}},
+      else: :error
+  end
+
+  # Keep the decimal residue outside the integral timezone conversion.
+  defp shift_seconds(second, delta) do
+    {_, residue} = Duration.split_seconds(second)
+    {whole, fraction} = Duration.split_seconds(Decimal.add(residue, delta))
+
+    if Decimal.negative?(fraction),
+      do: {whole - 1, Decimal.add(fraction, 1)},
+      else: {whole, fraction}
   end
 
   @doc """
@@ -219,8 +236,19 @@ defmodule Boxic.FEEL.DateTime do
   defp decimal(%Decimal{} = value), do: value
   defp decimal(value), do: Decimal.new(value)
 
-  defp parse_date(value) do
-    case Regex.run(~r/^(-?(?:\d{4}|[1-9]\d{4,8}))-(\d{2})-(\d{2})$/, value,
+  @doc """
+  Parse a FEEL date string (Table 73). XML Schema permits a timezone
+  suffix, but the FEEL date value only contains the calendar components.
+  """
+  @spec parse_date(String.t()) :: {:ok, Date.t()} | :error
+  def parse_date(value) when is_binary(value) do
+    value
+    |> String.replace(~r/(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))\z/, "")
+    |> calendar_date()
+  end
+
+  defp calendar_date(value) do
+    case Regex.run(~r/\A(-?(?:\d{4}|[1-9]\d{4,8}))-(\d{2})-(\d{2})\z/, value,
            capture: :all_but_first
          ) do
       [year, month, day] ->

@@ -179,7 +179,9 @@ defmodule Boxic.DMN.DocumentTableCoverageTest do
   test "ordered string domains preserve prefix gaps, empty strings and Unicode" do
     inputs = [{"x", ~s|["".."🐎"]|}]
 
-    assert {:error, [%{code: :default_on_complete_table}]} =
+    # "a" followed by two NULs ties both bounds in order but equals
+    # neither literal. Neither inclusive test matches it.
+    assert :ok =
              validate(inputs, [[~s|&lt;= "a"|], [~S|&gt;= "a\u0000"|]], default: true)
 
     assert :ok = validate(inputs, [[~s|&lt;= "a"|], [~s|&gt;= "aa"|]], default: true)
@@ -190,8 +192,10 @@ defmodule Boxic.DMN.DocumentTableCoverageTest do
     assert :ok = validate(inputs, [[~s|&gt; "🐎"|], [~s|&gt; "a"|]])
   end
 
-  test "a Boolean order has no values between false and true" do
+  test "Boolean values can be enumerated but do not form an ordered domain" do
+    assert :ok = validate([{"x", "&gt;= false"}], [["false"], ["true"]], default: true)
+
     assert {:error, [%{code: :default_on_complete_table}]} =
-             validate([{"x", "&gt;= false"}], [["false"], ["true"]], default: true)
+             validate([{"x", "false, true"}], [["false"], ["true"]], default: true)
   end
 end

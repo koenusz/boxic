@@ -27,7 +27,12 @@ defmodule Boxic.DMN.Authoring.DecisionTable do
 
           updated = %{
             rule
-            | input_entries: List.replace_at(rule.input_entries, input_index, text)
+            | input_entries:
+                List.update_at(
+                  rule.input_entries,
+                  input_index,
+                  &Model.TableCell.replace_text(&1, text)
+                )
           }
 
           {:ok, %{table | rules: List.replace_at(table.rules, rule_index, updated)}}
@@ -50,7 +55,12 @@ defmodule Boxic.DMN.Authoring.DecisionTable do
 
           updated = %{
             rule
-            | output_entries: List.replace_at(rule.output_entries, output_index, text)
+            | output_entries:
+                List.update_at(
+                  rule.output_entries,
+                  output_index,
+                  &Model.TableCell.replace_text(&1, text)
+                )
           }
 
           {:ok, %{table | rules: List.replace_at(table.rules, rule_index, updated)}}

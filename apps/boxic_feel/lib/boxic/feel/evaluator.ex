@@ -150,7 +150,7 @@ defmodule Boxic.FEEL.Evaluator do
     with {:ok, start_value} <- eval(start_ast, context),
          {:ok, end_value} <- eval(end_ast, context) do
       if Semantics.kind(start_value) in [:number, :string, :date, :time, :date_time, :duration] and
-           Semantics.compare(start_value, end_value) in [:lt, :eq] do
+           Semantics.order_test(:lte, start_value, end_value) do
         {:ok,
          %Range{
            start: start_value,
@@ -601,23 +601,34 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
-  defp eval_list_filter(list, predicate, context) do
-    case eval(predicate, context) do
+  # An index and a predicate share syntax. Never probe a predicate in the
+  # outer scope first: doing so can call a function twice or abort strict mode.
+  defp eval_list_filter([], predicate, context) do
+    refs = Boxic.FEEL.ContextOrder.references(predicate)
+
+    if Enum.any?(
+         refs,
+         &(&1 == "item" or match?({:error, _}, resolve_callable({:identifier, &1}, context)))
+       ) do
+      {:ok, []}
+    else
+      case eval(predicate, context) do
+        {:ok, %Decimal{}} -> {:ok, nil}
+        _ -> {:ok, []}
+      end
+    end
+  end
+
+  defp eval_list_filter([first | rest] = list, predicate, context) do
+    test = fn item -> eval(predicate, bind_item_context(context, item)) end
+
+    case test.(first) do
       {:ok, %Decimal{} = index} ->
         {:ok, list_index(list, index)}
 
-      _ ->
-        filtered =
-          Enum.filter(list, fn item ->
-            predicate_context = bind_item_context(context, item)
-
-            case eval(predicate, predicate_context) do
-              {:ok, true} -> true
-              _ -> false
-            end
-          end)
-
-        {:ok, filtered}
+      result ->
+        tail = Enum.filter(rest, &(test.(&1) == {:ok, true}))
+        {:ok, if(result == {:ok, true}, do: [first | tail], else: tail)}
     end
   end
 
@@ -650,7 +661,8 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
-  defp bind_item_context(context, item) do
+  @doc false
+  def bind_item_context(context, item) do
     base = Map.put(context, "item", item)
 
     case item do
@@ -713,31 +725,16 @@ defmodule Boxic.FEEL.Evaluator do
   end
 
   defp apply_function({:builtin, "sort"}, [values, comparator]) when not is_nil(values) do
-    case comparator do
-      %Function{params: [_, _]} -> sort_with_comparator(List.wrap(values), comparator)
-      {:builtin, _} -> sort_with_comparator(List.wrap(values), comparator)
-      {:external_function, _} -> sort_with_comparator(List.wrap(values), comparator)
-      _ -> {:error, error(:type_error, "sort expects a two-argument comparator")}
-    end
+    with {:ok, comparator} <- binary_callable(comparator),
+         do: sort_with_comparator(List.wrap(values), comparator)
   end
 
-  defp apply_function({:builtin, "list_replace"}, [list, matcher, new_item])
-       when is_list(list) and is_struct(matcher, Function) do
-    Enum.reduce_while(list, {:ok, []}, fn item, {:ok, result} ->
-      case apply_function(matcher, [item, new_item]) do
-        {:ok, true} ->
-          {:cont, {:ok, result ++ [new_item]}}
-
-        {:ok, false} ->
-          {:cont, {:ok, result ++ [item]}}
-
-        {:ok, _value} ->
-          {:halt, {:error, error(:type_error, "list replace match must return boolean")}}
-
-        {:error, %Error{} = error} ->
-          {:halt, {:error, error}}
-      end
-    end)
+  defp apply_function({:builtin, "list_replace"}, [values, argument, new_item] = args)
+       when not is_nil(values) do
+    case binary_callable(argument) do
+      {:ok, matcher} -> replace_matching(List.wrap(values), matcher, new_item)
+      {:error, _} -> Builtins.invoke("list_replace", args)
+    end
   end
 
   defp apply_function({:builtin, name}, args) do
@@ -762,6 +759,38 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp apply_function(_callee, _args),
     do: {:error, error(:type_error, "attempted to call a non-function value")}
+
+  # Table 64 permits conversion from a singleton list to the expected
+  # function parameter. Only unwrap once, as for other built-in arguments.
+  defp binary_callable([value]), do: binary_function(value)
+  defp binary_callable(value), do: binary_function(value)
+
+  defp binary_function(%Function{params: [_, _]} = fun), do: {:ok, fun}
+  defp binary_function({:builtin, _} = fun), do: {:ok, fun}
+  defp binary_function({:external_function, _} = fun), do: {:ok, fun}
+  defp binary_function(_), do: {:error, error(:type_error, "expected a binary function")}
+
+  defp replace_matching(list, matcher, new_item) do
+    Enum.reduce_while(list, {:ok, []}, fn item, {:ok, result} ->
+      case apply_function(matcher, [item, new_item]) do
+        {:ok, true} ->
+          {:cont, {:ok, [new_item | result]}}
+
+        {:ok, false} ->
+          {:cont, {:ok, [item | result]}}
+
+        {:ok, _} ->
+          {:halt, {:error, error(:type_error, "list replace match must return boolean")}}
+
+        {:error, %Error{} = error} ->
+          {:halt, {:error, error}}
+      end
+    end)
+    |> case do
+      {:ok, reversed} -> {:ok, Enum.reverse(reversed)}
+      error -> error
+    end
+  end
 
   defp order_function_args(params, args) do
     names = Enum.map(params, &elem(&1, 0))
@@ -841,7 +870,7 @@ defmodule Boxic.FEEL.Evaluator do
   defp eval_binary(:mul, %Decimal{} = factor, %Duration{} = duration),
     do: scale_duration(duration, factor)
 
-  defp eval_binary(:mul, left, right), do: decimal_binary(left, right, &decimal_mult/2)
+  defp eval_binary(:mul, left, right), do: scaled_number(left, right, &decimal_mult/2)
   defp eval_binary(:pow, left, right), do: decimal_power(left, right)
 
   defp eval_binary(:div, left, right) do
@@ -853,20 +882,12 @@ defmodule Boxic.FEEL.Evaluator do
         {:ok, nil}
 
       {%Decimal{} = l, %Decimal{} = r} ->
-        finite_number(fn ->
-          if decimal_equal?(r, decimal_new("0")), do: nil, else: decimal_div(l, r)
-        end)
+        if r.coef == 0, do: {:ok, nil}, else: scaled_number(l, r, &decimal_div/2)
 
       {%Duration{} = duration, %Decimal{} = divisor} ->
-        with {:ok, %Decimal{} = reciprocal} <-
-               finite_number(fn ->
-                 if decimal_equal?(divisor, decimal_new("0")),
-                   do: nil,
-                   else: decimal_div(decimal_new("1"), divisor)
-               end) do
-          scale_duration(duration, reciprocal)
-        else
-          {:ok, nil} -> {:ok, nil}
+        case Duration.divide(duration, divisor) do
+          {:ok, result} -> {:ok, result}
+          :error -> {:ok, nil}
         end
 
       {%Duration{} = left_duration, %Duration{} = right_duration} ->
@@ -884,9 +905,9 @@ defmodule Boxic.FEEL.Evaluator do
   defp eval_binary(op, _left, nil) when op in [:gt, :gte, :lt, :lte], do: {:ok, nil}
 
   defp eval_binary(op, left, right) when op in [:gt, :gte, :lt, :lte] do
-    case Semantics.compare(left, right) do
-      :not_comparable -> not_comparable(left, right)
-      comparison -> {:ok, compare_from_op(op, comparison)}
+    case Semantics.order_test(op, left, right) do
+      nil -> not_comparable(left, right)
+      result -> {:ok, result}
     end
   end
 
@@ -917,10 +938,10 @@ defmodule Boxic.FEEL.Evaluator do
         {:ok, left <> right}
 
       {%Date{} = date, %Duration{} = duration} ->
-        {:ok, Duration.add_to_date(date, duration)}
+        temporal_arithmetic(Duration.shift_date(date, duration))
 
       {%Duration{} = duration, %Date{} = date} ->
-        {:ok, Duration.add_to_date(date, duration)}
+        temporal_arithmetic(Duration.shift_date(date, duration))
 
       {%DateTime{} = datetime, %Duration{} = duration} ->
         shift_datetime(datetime, duration)
@@ -997,7 +1018,7 @@ defmodule Boxic.FEEL.Evaluator do
         temporal_arithmetic(FeelTime.difference(left_time, right_time))
 
       {%Date{} = date, %Duration{} = duration} ->
-        {:ok, Duration.add_to_date(date, Duration.negate(duration))}
+        temporal_arithmetic(Duration.shift_date(date, Duration.negate(duration)))
 
       {%DateTime{} = datetime, %Duration{} = duration} ->
         shift_datetime(datetime, Duration.negate(duration))
@@ -1048,21 +1069,21 @@ defmodule Boxic.FEEL.Evaluator do
     FeelDateTime.new(date, time)
   end
 
-  defp compare_from_op(op, cmp) do
-    case op do
-      :gt -> cmp == :gt
-      :gte -> cmp in [:gt, :eq]
-      :lt -> cmp == :lt
-      :lte -> cmp in [:lt, :eq]
-    end
-  end
-
   # Two values of one kind that have no order, such as durations of different kinds, compare as
   # null. Values of different kinds do not compare at all.
   defp not_comparable(left, right) do
     if Semantics.kind(left) != nil and Semantics.kind(left) == Semantics.kind(right),
       do: {:ok, nil},
       else: {:error, error(:type_error, "comparison requires compatible values")}
+  end
+
+  # Table 60 forbids a nonzero product or quotient vanishing below the
+  # decimal128 scale limit. A true zero is still a valid result.
+  defp scaled_number(left, right, operation) do
+    case decimal_binary(left, right, operation) do
+      {:ok, %Decimal{coef: 0}} when left.coef != 0 and right.coef != 0 -> {:ok, nil}
+      result -> result
+    end
   end
 
   defp decimal_binary(left, right, operation) do
@@ -1147,38 +1168,9 @@ defmodule Boxic.FEEL.Evaluator do
     _ -> :error
   end
 
-  # A unary test `op x` on an input `v` means `v op x` (Table 55), so it has the result of the
-  # operator: `=` and `!=` are the equality of FEEL, where null is equal to null only
-  # (Table 49, clause 49.a). An order involving a null is null, and so is the order of values
-  # that have none, such as a number and a string.
-  defp compare_for_unary_test(op, lhs, rhs) when op in ["=", "!="] do
-    case Semantics.equal(lhs, rhs) do
-      nil -> {:ok, nil}
-      equal? -> {:ok, if(op == "=", do: equal?, else: not equal?)}
-    end
-  end
+  defp compare_for_unary_test(op, lhs, rhs) when op in [:eq, :neq], do: eval_binary(op, lhs, rhs)
 
-  defp compare_for_unary_test(_op, nil, _rhs), do: {:ok, nil}
-  defp compare_for_unary_test(_op, _lhs, nil), do: {:ok, nil}
-
-  defp compare_for_unary_test(op, lhs, rhs) do
-    case Semantics.compare(lhs, rhs) do
-      :not_comparable -> {:ok, nil}
-      comparison -> unary_compare_result(op, comparison)
-    end
-  end
-
-  defp unary_compare_result(op, cmp) do
-    result =
-      case op do
-        ">" -> cmp == :gt
-        ">=" -> cmp in [:gt, :eq]
-        "<" -> cmp == :lt
-        "<=" -> cmp in [:lt, :eq]
-      end
-
-    {:ok, result}
-  end
+  defp compare_for_unary_test(op, lhs, rhs), do: {:ok, Semantics.order_test(op, lhs, rhs)}
 
   defp range_contains?(%Range{}, nil), do: nil
   defp range_contains?(%Range{start: nil}, _value), do: nil
@@ -1192,7 +1184,7 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp evaluate_in(value, {:unary_test, operator, operand_ast}, context) do
     with {:ok, operand} <- eval(operand_ast, context) do
-      compare_for_unary_test(unary_operator(operator), value, operand)
+      compare_for_unary_test(operator, value, operand)
     end
   end
 
@@ -1254,34 +1246,15 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
-  defp unary_operator(:eq), do: "="
-  defp unary_operator(:neq), do: "!="
-  defp unary_operator(:lt), do: "<"
-  defp unary_operator(:lte), do: "<="
-  defp unary_operator(:gt), do: ">"
-  defp unary_operator(:gte), do: ">="
-
   defp range_lower_ok?(%Range{start: :unbounded}, _), do: true
 
-  defp range_lower_ok?(%Range{start: start, start_inclusive: inclusive}, value) do
-    case Semantics.compare(value, start) do
-      :gt -> true
-      :eq -> inclusive
-      :not_comparable -> nil
-      _ -> false
-    end
-  end
+  defp range_lower_ok?(%Range{start: start, start_inclusive: inclusive}, value),
+    do: Semantics.order_test(if(inclusive, do: :gte, else: :gt), value, start)
 
   defp range_upper_ok?(%Range{end: :unbounded}, _), do: true
 
-  defp range_upper_ok?(%Range{end: finish, end_inclusive: inclusive}, value) do
-    case Semantics.compare(value, finish) do
-      :lt -> true
-      :eq -> inclusive
-      :not_comparable -> nil
-      _ -> false
-    end
-  end
+  defp range_upper_ok?(%Range{end: finish, end_inclusive: inclusive}, value),
+    do: Semantics.order_test(if(inclusive, do: :lte, else: :lt), value, finish)
 
   defp feel_not(nil), do: nil
   defp feel_not(true), do: false

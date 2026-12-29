@@ -121,11 +121,10 @@ defmodule Boxic.FEEL.Semantics do
   @type ordering :: :lt | :eq | :gt | :not_comparable
 
   @doc """
-  Orders two values as `<` does (Table 54): `:lt`, `:eq`, `:gt`, or `:not_comparable`.
+  Orders two values as `<` does (Table 55): `:lt`, `:eq`, `:gt`, or `:not_comparable`.
 
   Numbers are ordered by value, strings by code point, dates by year, month, and day, times
-  and date-times by instant, and durations by length. Booleans are not ordered by the
-  specification; they keep the order `false < true` that `<` and `in` have always given them.
+  and date-times by instant, and durations by length. Only the 1.5 profile orders booleans.
   Two durations are ordered only when they are of the same kind, and times and date-times only
   when they have a common timeline: both have an offset, or one has none, in which case it
   takes the offset of the other (Table 54), or both are in the same named zone. Values of
@@ -146,16 +145,21 @@ defmodule Boxic.FEEL.Semantics do
   end
 
   def compare(left, right) when is_binary(left) and is_binary(right) do
-    cond do
-      left == right -> :eq
-      left < right -> :lt
-      true -> :gt
-    end
+    # Table 55 pads the shorter string with U+0000. Trimming trailing NULs
+    # gives the same order without allocating padding. Equality stays exact.
+    if legacy_profile?(),
+      do: string_order(left, right),
+      else: string_order(String.trim_trailing(left, "\0"), String.trim_trailing(right, "\0"))
   end
 
-  def compare(false, true), do: :lt
-  def compare(true, false), do: :gt
-  def compare(left, right) when is_boolean(left) and is_boolean(right), do: :eq
+  def compare(left, right) when is_boolean(left) and is_boolean(right) do
+    cond do
+      not legacy_profile?() -> :not_comparable
+      left == right -> :eq
+      left -> :gt
+      true -> :lt
+    end
+  end
 
   def compare(%Date{} = left, %Date{} = right), do: Date.compare(left, right)
   def compare(%Time{} = left, %Time{} = right), do: Time.compare(left, right)
@@ -207,6 +211,23 @@ defmodule Boxic.FEEL.Semantics do
     do: {left, %{right | zone: zone}}
 
   defp adopt_offset(left, right), do: {left, right}
+
+  # Tables 53–55 define <= as < or =. Padded strings may tie in the
+  # order without being equal, including at a decision-table boundary.
+  @doc false
+  def order_test(op, left, right) do
+    case compare(left, right) do
+      :not_comparable -> nil
+      :lt -> op in [:lt, :lte]
+      :gt -> op in [:gt, :gte]
+      :eq when is_binary(left) -> op in [:lte, :gte] and left == right
+      :eq -> op in [:lte, :gte]
+    end
+  end
+
+  defp string_order(value, value), do: :eq
+  defp string_order(left, right) when left < right, do: :lt
+  defp string_order(_, _), do: :gt
 
   defp ordering(:unordered), do: :not_comparable
   defp ordering(ordering), do: ordering

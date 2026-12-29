@@ -126,4 +126,14 @@ defmodule Boxic.DMN.XMLDataTest do
     assert {:ok, Decimal.new(6)} == Boxic.FEEL.evaluate("sum(p$Root.p$item.q$id)", ctx)
     assert {:ok, "five"} = Boxic.FEEL.evaluate("p$Root.q$item", ctx)
   end
+
+  test "Table 72 projects the same extended dates and offsets as Table 73" do
+    for input <- ~w(10000-01-01 -12345-12-31 2025-01-01Z 2024-02-29+14:00) do
+      assert {:ok, %Date{} = expected} = Boxic.FEEL.evaluate("date(d)", %{"d" => input})
+      assert {:ok, %{"d" => ^expected}} = XMLData.context("<d>#{input}</d>", %{["d"] => :date})
+    end
+
+    assert {:error, {:invalid_value, ["d"]}} =
+             XMLData.context("<d>2025-01-01+14:30</d>", %{["d"] => :date})
+  end
 end
