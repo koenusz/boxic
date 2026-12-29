@@ -869,16 +869,9 @@ defmodule Boxic.DMN.Evaluator do
   defp coerce_type(value, "Any", _model), do: {:ok, value}
 
   defp coerce_type(value, type, model) do
-    case find_item_definition(model, type) do
+    case Imports.item(model, type) do
       nil -> {:error, {:type_error, type}}
-      definition -> coerce_item_definition(value, definition, model)
-    end
-  end
-
-  defp find_item_definition(model, type) do
-    case find_node(model, model.item_definitions, type, :unknown_type) do
-      {:ok, _, definition} -> definition
-      _ -> nil
+      {scope, definition} -> coerce_item_definition(value, definition, scope)
     end
   end
 
@@ -957,10 +950,10 @@ defmodule Boxic.DMN.Evaluator do
   defp unwrap_singleton?(%{type_ref: "function:" <> _output}, _model), do: false
 
   defp unwrap_singleton?(%{type_ref: type}, model) do
-    case find_item_definition(model, type) do
+    case Imports.item(model, type) do
       nil -> true
-      %{is_collection: true} -> false
-      definition -> unwrap_singleton?(definition, model)
+      {_, %{is_collection: true}} -> false
+      {scope, definition} -> unwrap_singleton?(definition, scope)
     end
   end
 
@@ -1005,6 +998,7 @@ defmodule Boxic.DMN.Evaluator do
 
   defp service_inputs(model, references) do
     Enum.reduce_while(references, {:ok, []}, fn id, {:ok, inputs} ->
+      id = Imports.reference_key(model, id)
       node = Map.get(model.input_data, id) || Map.get(model.decisions, id)
 
       if node,
@@ -1029,7 +1023,7 @@ defmodule Boxic.DMN.Evaluator do
 
   defp evaluate_service_outputs(model, ids, context, memo) do
     Enum.reduce_while(ids, {:ok, [], memo}, fn id, {:ok, outputs, memo} ->
-      case Map.fetch(model.decisions, id) do
+      case Map.fetch(model.decisions, Imports.reference_key(model, id)) do
         {:ok, decision} ->
           {scope, local} = reference_scope(model, id, context)
 

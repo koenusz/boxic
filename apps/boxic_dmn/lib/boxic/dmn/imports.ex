@@ -22,12 +22,30 @@ defmodule Boxic.DMN.Imports do
     end
   end
 
+  # An imported alias resolves its base type in the declaring document.
+  def item(model, type) do
+    case Map.fetch(model.item_definitions, type) do
+      {:ok, item} ->
+        {scope(model, type), item}
+
+      :error ->
+        Enum.find_value(model.item_definitions, fn {id, item} ->
+          if is_binary(id) and is_binary(item.name) and name(model, id, item.name) == type,
+            do: {scope(model, id), item}
+        end)
+    end
+  end
+
+  def reference_key(_model, href) when not is_binary(href), do: href
+
   def reference_key(model, href) do
     case String.split(href, "#", parts: 2) do
       [namespace, local] when namespace == model.definitions.namespace or namespace == "" -> local
       _ -> href
     end
   end
+
+  def scope(model, href) when not is_binary(href), do: model
 
   def scope(model, href) do
     case String.split(href, "#", parts: 2) do

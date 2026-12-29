@@ -2,6 +2,7 @@ defmodule Boxic.DMN.Validator do
   @moduledoc false
   alias Boxic.DMN.Compatibility
   alias Boxic.DMN.Diagnostic
+  alias Boxic.DMN.Imports
   alias Boxic.DMN.Model
   alias Boxic.DMN.Model.ContextExpression
   alias Boxic.DMN.Model.ConditionalExpression
@@ -26,7 +27,7 @@ defmodule Boxic.DMN.Validator do
         validate_input_data(model.input_data) ++
         validate_decisions(model) ++
         validate_bkms(model.bkms) ++
-        validate_item_definitions(model.item_definitions) ++
+        validate_item_definitions(model) ++
         validate_decision_services(model) ++
         validate_expression_languages(model) ++
         validate_unique_names(model) ++
@@ -161,11 +162,32 @@ defmodule Boxic.DMN.Validator do
     end)
   end
 
-  defp validate_item_definitions(items) do
-    Enum.flat_map(items, fn {name, item} ->
-      required(item, [:name], {:item_definition, name}) ++
+  defp validate_item_definitions(model) do
+    Enum.flat_map(model.item_definitions, fn {name, item} ->
+      validate_alias(Imports.scope(model, name), item, %{}) ++
+        required(item, [:name], {:item_definition, name}) ++
         validate_item_components(item.components, name)
     end)
+  end
+
+  # A cycle made entirely of aliases can never consume a value. A nested
+  # component, in contrast, advances to a child of the supplied context.
+  defp validate_alias(_, %{components: [_ | _]}, _), do: []
+  defp validate_alias(_, %{type_ref: type}, _) when not is_binary(type), do: []
+
+  defp validate_alias(model, item, seen) do
+    key = {model.definitions.namespace, item.name}
+
+    if Map.has_key?(seen, key) do
+      [{:cyclic_type_alias, key}]
+    else
+      type = String.replace_prefix(item.type_ref, "function:", "")
+
+      case Imports.item(model, type) do
+        nil -> []
+        {scope, base} -> validate_alias(scope, base, Map.put(seen, key, true))
+      end
+    end
   end
 
   defp validate_item_components(components, owner) do
@@ -177,23 +199,24 @@ defmodule Boxic.DMN.Validator do
 
   defp validate_decision_services(model) do
     Enum.flat_map(model.decision_services, fn {id, service} ->
+      model = Imports.scope(model, id)
       errors = required(service, [:name], {:decision_service, id})
 
       output_errors =
         Enum.flat_map(service.output_decisions, fn reference ->
-          if Map.has_key?(model.decisions, reference),
+          if Map.has_key?(model.decisions, Imports.reference_key(model, reference)),
             do: [],
             else: [{:unresolved_service_output, id, reference}]
         end)
 
       input_errors =
         Enum.flat_map(service.input_decisions, fn reference ->
-          if Map.has_key?(model.decisions, reference),
+          if Map.has_key?(model.decisions, Imports.reference_key(model, reference)),
             do: [],
             else: [{:unresolved_service_input, id, reference}]
         end) ++
           Enum.flat_map(service.input_data, fn reference ->
-            if Map.has_key?(model.input_data, reference),
+            if Map.has_key?(model.input_data, Imports.reference_key(model, reference)),
               do: [],
               else: [{:unresolved_service_input, id, reference}]
           end)
@@ -525,7 +548,7 @@ defmodule Boxic.DMN.Validator do
           end
 
         if is_binary(requirement.href) and
-             Map.has_key?(target, Boxic.DMN.Imports.reference_key(model, requirement.href)),
+             Map.has_key?(target, Imports.reference_key(model, requirement.href)),
            do: [],
            else: [{:unresolved_reference, decision_id, requirement.kind, requirement.href}]
       end)

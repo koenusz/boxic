@@ -128,6 +128,46 @@ defmodule Boxic.DMN.LevelThreeTest do
     end
   end
 
+  test "type aliases resolve in their declaring namespace and cycles fail before conversion" do
+    item = fn name, base ->
+      ~s|<itemDefinition name="#{name}"><typeRef>#{base}</typeRef></itemDefinition>|
+    end
+
+    remote = doc("urn:b", item.("Base", "number") <> item.("Amount", "Base"))
+
+    local =
+      doc(
+        "urn:a",
+        import_xml("urn:b", "ext") <>
+          item.("Base", "boolean") <>
+          decision("Result", "[3]", "", ~s|typeRef="ext.Amount"|)
+      )
+
+    assert {:ok, model} = DMN.load_xml(local, imports: %{"urn:b" => remote})
+    assert {:ok, %Decimal{coef: 3}} = DMN.evaluate(model, "Result")
+
+    cyclic =
+      doc(
+        "urn:c",
+        item.("A", "B") <> item.("B", "A") <> decision("Result", "3", "", ~s|typeRef="A"|)
+      )
+
+    assert {:error, errors} = DMN.load_xml(cyclic)
+    assert Enum.any?(errors, &(&1.code == :cyclic_type_alias))
+  end
+
+  test "a service may qualify an output with its own namespace" do
+    xml =
+      doc(
+        "urn:s",
+        decision("Answer", "2") <>
+          ~s|<decisionService name="Serve" id="s"><variable name="Serve"/><outputDecision href="urn:s#Answer"/></decisionService>|
+      )
+
+    assert {:ok, model} = DMN.load_xml(xml)
+    assert {:ok, %Decimal{coef: 2}} = DMN.evaluate_service(model, "Serve", [])
+  end
+
   test "typeConstraint checks the whole collection and allowedValues checks each element" do
     for {collection, rule, values, expected} <- [
           {false, "<typeConstraint><text>&gt;0</text></typeConstraint>", "-1", nil},
