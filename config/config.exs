@@ -18,3 +18,9 @@ import Config
 #       format: "$date $time [$level] $metadata$message\n",
 #       metadata: [:user_id]
 #
+
+# The optional Money extension performs no exchange-rate lookups.
+if Mix.Project.config()[:app] in [nil, :boxic_money] and
+     File.dir?(Path.expand("../apps/boxic_money", __DIR__)) do
+  config :ex_money, auto_start_exchange_rate_service: false
+end

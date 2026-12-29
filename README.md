@@ -12,6 +12,7 @@ umbrella project containing:
 
 - `boxic_feel`, the FEEL parser, evaluator, standard library, and Elixir
   external-function boundary;
+- [`boxic_money`](apps/boxic_money/README.md), an optional `ex_money` extension for FEEL and DMN (in development)
 - `boxic_dmn`, the DMN XML loader, validator, and decision evaluator; and
 - `boxic_dmn_tck`, the internal compatibility harness for the official DMN
   Technology Compatibility Kit (TCK).
