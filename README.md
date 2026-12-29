@@ -353,6 +353,9 @@ policies, invalid aggregations, and invalid decision-service references.
 
 ## Testing and compliance
 
+The [DMN 1.6 compliance audit plan](DMN_16_COMPLIANCE_PLAN.md) tracks
+how to assess the 1.6 features and B-FEEL alongside the pinned DMN 1.5 corpus.
+
 Boxic uses three complementary test layers:
 
 1. Ordinary ExUnit tests cover parser and evaluator semantics, boundary and
