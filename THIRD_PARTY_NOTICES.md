@@ -35,3 +35,10 @@ Apache-2.0 license.
 The DMN 1.6 model schema and its diagram dependencies are packaged in
 `apps/boxic_dmn/priv/schema/dmn-1.6`. See its MANIFEST for the OMG source
 and SHA-256 checksums. The same OMG notices and terms apply.
+
+## Unicode character blocks
+
+Boxic FEEL compiles Unicode 15.0 block ranges from the unmodified
+[Blocks.txt](apps/boxic_feel/lib/boxic/feel/unicode/Blocks.txt) data file
+for XPath regular expressions. The file is distributed under the
+[Unicode License v3](apps/boxic_feel/lib/boxic/feel/unicode/LICENSE).

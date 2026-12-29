@@ -233,6 +233,7 @@ jobs:
           MIX_ENV: test
         run: |
           mix run scripts/check_level3.exs
+          mix run --no-compile compatibility/level3/check_mandatory.exs
           mix run --no-compile scripts/check_level3_documents.exs
           mix run --no-compile scripts/check_level3_adaptation.exs
           python3 compatibility/level3/check_decimal.py

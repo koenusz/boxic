@@ -1,7 +1,7 @@
 defmodule Boxic.FEEL.Builtins do
   @moduledoc false
 
-  alias Boxic.FEEL.{Duration, Semantics}
+  alias Boxic.FEEL.{Duration, Semantics, XPathRegex}
   alias Boxic.FEEL.DateTime, as: FeelDateTime
   alias Boxic.FEEL.Time, as: FeelTime
 
@@ -150,10 +150,10 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, String.downcase(value)}
 
       {"substring", [value, %Decimal{} = start]} when is_binary(value) ->
-        {:ok, substring(value, start, nil)}
+        substring(value, start, nil)
 
       {"substring", [value, %Decimal{} = start, %Decimal{} = len]} when is_binary(value) ->
-        {:ok, substring(value, start, len)}
+        substring(value, start, len)
 
       {"substring_before", [value, match]} when is_binary(value) and is_binary(match) ->
         {:ok, substring_before(value, match)}
@@ -171,25 +171,25 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, String.starts_with?(value, match)}
 
       {"split", [value, delimiter]} when is_binary(value) and is_binary(delimiter) ->
-        regex_split(value, delimiter)
+        XPathRegex.split(value, delimiter)
 
       {"replace", [input, pattern, replacement]}
       when is_binary(input) and is_binary(pattern) and is_binary(replacement) ->
-        regex_replace(input, pattern, replacement, "")
+        XPathRegex.replace(input, pattern, replacement, "")
 
       {"replace", [input, pattern, replacement, flags]}
       when is_binary(input) and is_binary(pattern) and is_binary(replacement) and is_binary(flags) ->
-        regex_replace(input, pattern, replacement, flags)
+        XPathRegex.replace(input, pattern, replacement, flags)
 
       {"matches", [input, pattern]} when is_binary(input) and is_binary(pattern) ->
-        regex_matches(input, pattern, "")
+        XPathRegex.matches(input, pattern, "")
 
       {"matches", [input, pattern, flags]}
       when is_binary(input) and is_binary(pattern) and is_binary(flags) ->
-        regex_matches(input, pattern, flags)
+        XPathRegex.matches(input, pattern, flags)
 
       {"matches", [input, pattern, nil]} when is_binary(input) and is_binary(pattern) ->
-        regex_matches(input, pattern, "")
+        XPathRegex.matches(input, pattern, "")
 
       {"string_join", [list]} when is_list(list) ->
         string_join(list, "")
@@ -890,8 +890,14 @@ defmodule Boxic.FEEL.Builtins do
     codepoints = String.to_charlist(value)
     size = length(codepoints)
     index = if start_position > 0, do: start_position - 1, else: size + start_position
-    count = if length, do: max(decimal_truncate(length), 0), else: size
-    codepoints |> Enum.slice(max(index, 0), count) |> List.to_string()
+    available = size - index
+    count = if length, do: decimal_truncate(length), else: available
+
+    if index >= 0 and count > 0 and count <= available do
+      {:ok, codepoints |> Enum.slice(index, count) |> List.to_string()}
+    else
+      {:error, err(:evaluation_error, "substring position or length outside the string")}
+    end
   end
 
   defp round_at_scale(value, scale, mode) do
@@ -1005,8 +1011,8 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   defp parse_number(value, grouping_separator, decimal_separator) do
-    with :ok <- validate_separator(grouping_separator),
-         :ok <- validate_separator(decimal_separator),
+    with true <- grouping_separator in [nil, " ", ",", "."],
+         true <- decimal_separator in [nil, ",", "."],
          true <- grouping_separator != decimal_separator or is_nil(grouping_separator),
          without_grouping = remove_separator(value, grouping_separator),
          true <- valid_decimal_marker?(without_grouping, decimal_separator) do
@@ -1017,17 +1023,9 @@ defmodule Boxic.FEEL.Builtins do
         _ -> {:error, err(:evaluation_error, "invalid number literal")}
       end
     else
-      false -> {:error, err(:evaluation_error, "number separators must be distinct")}
-      :error -> {:error, err(:type_error, "number separators must be single characters")}
+      false -> {:error, err(:evaluation_error, "invalid number separators")}
     end
   end
-
-  defp validate_separator(nil), do: :ok
-
-  defp validate_separator(value) when is_binary(value),
-    do: if(String.length(value) == 1, do: :ok, else: :error)
-
-  defp validate_separator(_value), do: :error
 
   defp remove_separator(value, nil), do: value
   defp remove_separator(value, separator), do: String.replace(value, separator, "")
@@ -1708,71 +1706,6 @@ defmodule Boxic.FEEL.Builtins do
 
   defp escape_string(value),
     do: value |> String.replace("\\", "\\\\") |> String.replace("\"", "\\\"")
-
-  defp regex_split(input, pattern) do
-    with {:ok, regex} <- compile_regex(pattern, "") do
-      {:ok, Regex.split(regex, input, trim: false)}
-    end
-  end
-
-  defp regex_matches(input, pattern, flags) do
-    with {:ok, pattern} <- normalize_match_pattern(pattern, flags),
-         {:ok, regex} <- compile_regex(pattern, flags) do
-      {:ok, Regex.match?(regex, input)}
-    end
-  end
-
-  defp normalize_match_pattern(pattern, flags) do
-    if Regex.match?(~r/\[[^]]*\\\d[^]]*\]/, pattern) do
-      {:error, err(:evaluation_error, "invalid regular expression back-reference")}
-    else
-      pattern =
-        pattern
-        |> maybe_normalize_extended_pattern(flags)
-        |> String.replace("\\p{IsBasicLatin}", "[\\x{0000}-\\x{007F}]")
-        |> String.replace("[A-Z-[OI]]", "[A-HJ-NP-Z]")
-        |> replace_xml_schema_dot()
-
-      {:ok, pattern}
-    end
-  end
-
-  defp maybe_normalize_extended_pattern(pattern, flags) do
-    if String.contains?(flags, "x") do
-      pattern
-      |> String.replace("[ ]", "__FEEL_LITERAL_SPACE__")
-      |> String.replace(~r/\\\s+/, "\\")
-      |> String.replace(~r/\s+/, "")
-      |> String.replace("__FEEL_LITERAL_SPACE__", "[ ]")
-    else
-      pattern
-    end
-  end
-
-  defp replace_xml_schema_dot(pattern) do
-    Regex.replace(~r/(?<!\\)\./, pattern, "[^\\r\\n]")
-  end
-
-  defp regex_replace(input, pattern, replacement, flags) do
-    with {:ok, regex} <- compile_regex(pattern, flags) do
-      replacement = Regex.replace(~r/\$(\d+)/, replacement, "\\\\g{\\1}")
-      {:ok, Regex.replace(regex, input, replacement)}
-    end
-  end
-
-  defp compile_regex(pattern, flags) do
-    if Regex.match?(~r/^[simxq]*$/, flags) do
-      pattern = if String.contains?(flags, "q"), do: Regex.escape(pattern), else: pattern
-      options = String.replace(flags, "q", "") <> "u"
-
-      case Regex.compile(pattern, options) do
-        {:ok, regex} -> {:ok, regex}
-        {:error, _reason} -> {:error, err(:evaluation_error, "invalid regular expression")}
-      end
-    else
-      {:error, err(:evaluation_error, "invalid regular expression flags")}
-    end
-  end
 
   defp err(code, message), do: %Boxic.FEEL.Error{code: code, message: message}
 end
