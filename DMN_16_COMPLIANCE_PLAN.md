@@ -1,6 +1,10 @@
 # Boxic DMN 1.6 compliance audit
 
-**Proposed · 2026-12-29 · Baseline `7465420` · FEEL 0.4.0 · DMN 0.4.1**
+**Assessment recorded · 2026-12-29 · Baseline `7465420` · FEEL 0.4.0 · DMN 0.4.1**
+
+See the [assessment and evidence](compatibility/audit-1.6/README.md).
+The register records the assessment of the selected obligations. Independent
+review, additional coverage and release decisions remain open.
 
 ## Decision to make
 

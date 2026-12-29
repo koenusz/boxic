@@ -41,6 +41,11 @@ selected FEEL cases. The remaining 18 are Java external-function integration
 cases and are reported explicitly as unsupported. Compatibility on the
 supported scope is 100%.
 
+The pin uses DMN 1.5 models and contains no B-FEEL declarations.
+In 0.4.0, named list calls such as `sum(list: [10,5])` can return an
+invocation error in FEEL or zero in B-FEEL. The positional form
+`sum([10,5])` returns 15 in both. Runtime warnings are incomplete.
+
 ## Elixir external functions
 
 Trusted application code can expose an allowlisted set of Elixir functions to

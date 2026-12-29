@@ -1,0 +1,78 @@
+id	clause	strength	surface	dialect	expectation	evidence	observed	status	owner	action
+R01	2.1	required	Level 1	DMN	Clauses 6–8 and general obligations satisfied	R04 R07 R16 R23	Mandatory support incomplete	deviation	DMN	Hold level claim
+R02	2.1	required	Level 2	DMN	Level 1 plus S-FEEL	R01 R26	Unary-list handling incomplete	deviation	DMN	Hold level claim
+R03	2.1	required	Level 3	DMN	Clauses 6–8 and 10 plus general rules	R01 R37 R39	Named invocation and quantification incomplete	deviation	DMN	Hold level claim
+R04	2.2.3	required	creation and display	DMN	All mandatory properties accessible with required representations	CONSTRUCT_CAPABILITY_LEDGER.md	Partial authoring and no full property display inventory	unverified	DMN	Map metamodel attributes and display responsibility
+R05	2.2.1	conditional	diagram renderer	DMN	Required symbols when drawing diagrams	CONFORMANCE.md	No diagram renderer in audited packages	inapplicable	DMN	Reopen if rendering added
+R06	2.2.2	required	interpretation	DMN	Meaning preserved for interpreted elements	R23 R14	Some mapped decisions produce wrong results	deviation	DMN	Recheck after decision fixes
+R07	6.3.3	required	named import	DMN	Qualified and local Result coexist	I named clash + upstream-errors.tsv	duplicate_name with distinct IDs	deviation	DMN	Scope identity by namespace and local ID
+R08	6.3.3	required	empty import name	DMN	Retain local Result on collision	I default clash	duplicate_name	deviation	DMN	Enforce local precedence
+R09	6.3.3	required	declared import	DMN	Unambiguous declared references resolve	I no clash + boxic_dmn_test.exs	Local decision returns 1 and qualified import fixture passes	verified	DMN	Keep positive controls
+R10	6.3.3,6.3.7	required	circular imports	DMN	Distinguish model cycles from decision dependency cycles	1159 files 16–18	Three upstream import_cycle errors	interpretation open	DMN	Review requirement graphs before relaxing cycle guards
+R11	6.3.7,6.3.13	required	requirements	DMN	Reject cycles and missing required data	boxic_dmn_test.exs + M	Decision cycle detected and absent amount rejected	verified	DMN	Keep controls
+R12	6.3.9–10	required	BKM and service	DMN	Resolve local calls and declared outputs	A03 A06 + dmn_16_test.exs	Simple direct and nested calls have expected values	verified	DMN	Keep local and imported tests separate
+R13	6.2,6.3.8,6.3.11–16	required	requirements metamodel	DMN	Retain full knowledge and authority associations	CONSTRUCT_CAPABILITY_LEDGER.md	Coverage incomplete beyond executable graph	unverified	DMN	Inventory authority, business context, extensions and associations
+R14	7.3.3	required	scalar constraint	DMN	Positive excludes -1	T scalar and legacy	Both validate and return -1	deviation	DMN	Enforce declared domain at output binding
+R15	7.3.3	required	collection constraint	DMN	Constrain whole list separately from projected allowedValues	T collection	Singleton returned despite count restriction	deviation	DMN	Test valid and invalid collection lengths and element domains
+R16	7.3.8	required	lenient evaluation	FEEL	Collect semantic errors and continue by default	D type and dates + C2	One tuple error stops evaluation with no aggregate	deviation	DMN	Specify null result and structured error accumulation
+R17	7.3.8	required	strict evaluation	FEEL	Provide stop-on-first-error mode	D + evaluator.ex external_context	No documented mode and probe option ignored	deviation	DMN	Add explicit evaluation configuration and reject unknown keys
+R18	7.3.5	required	language override	both	Inherit definitions and honor literal override	G + dmn_16_test.exs	Expected null and 0 survive reload	verified	DMN	Keep opposing-dialect cases
+R19	7.2,7.3.1–7	required	model authoring	DMN	Complete expression associations and mandatory attributes	R04 + construct ledger	Not established across every permitted shape	unverified	DMN	Map remaining model classes and validation rules
+R20	8.2.11	required	single hit	both	Enforce UNIQUE and ANY conflicts and priority and first selection	A08 two	Conflicts reported, priority 2 and first 1	verified	DMN	Retain conflict controls
+R21	8.2.11	required	multi-hit	both	Rule order follows rules and output order follows declared priority	A08 two	Results [1,2] and [2,1]	verified	DMN	Keep order-sensitive assertions
+R22	8.2.11,10.3.2.10	required	collect	both	Return bag, sum, count, min, max for two matches	A08 two	Bag 1 and 2, sum 3, count 2, min 1, max 2	verified	DMN	Retain controls
+R23	8.2.12,10.3.2.10	required	ordered no-hit	both	Return default 2 or null	A08 RULE ORDER and OUTPUT ORDER	Empty list in both cases	deviation	DMN	Resolve no-hit before policy reduction
+R24	8.2.12,10.3.2.10	required	other no-hit	both	Use default 2 or null	A08 none and default except ordered	Observed 2 and null for nine other settings	verified	DMN	Retain controls
+R25	8.2.11,10.3.2.10	required	FIRST output errors	FEEL	Resolve whether errors in later matching outputs affect first hit	H first and inactive	Later matched bad date prevents first result, inactive rule returns 7	interpretation open	DMN	Review evaluation order and strictness together
+R26	9.2 rule 12	required	table unary tests	both	Negate entire comma list	UT not(1,2) and not(2,3)	Both error instead of returning 8 and 7	deviation	FEEL	Parse unary lists structurally in table context
+R27	9.2–4	required	simple unary tests	both	Comparisons, ranges, wildcard and negation	U and UT	Scalar cases pass including a closed endpoint	verified	FEEL	Keep scalar controls
+R28	9.5	required	full S-FEEL scope	DMN	Demonstrate complete S-FEEL grammar and restrictions	pinned Level 2 entries	126 passing entries do not cover every rule	unverified	FEEL	Map grammar productions and negative fixtures
+R29	10.3.1.2 rules 13–15	required	compound unary tests	both	Keep commas inside a call and nested list intact	UT max([1, 0])	Invalid call instead of 7	deviation	DMN	Replace text splitting with grammar-aware parsing
+R30	10.3.2.3.1	required	decimal arithmetic	both	Exact 0.3 and 34 significant digits for thirds	C7 C14 Y10	Examples agree	verified	FEEL	Extend exponent limits and rounding boundaries
+R31	10.3.2.3.4,Table 54	required	time equality	both	Reconcile wall seconds and UTC comparison	C9 Y18 Y19 Y20	Time unequal, date-time equal for equivalent instants	interpretation open	FEEL	Compare S-FEEL offset rules and FEEL property values
+R32	10.3.2.5	required	filter and projection	both	Resolve item fields and preserve list shape	C5 Y5	Projected [2] and final item 3	verified	FEEL	Keep controls
+R33	10.3.2.6,10.3.2.11	required	context order	both	Determine scope of a later key versus outer key	A07 A07b A07d	Forward gives null or 1, reordered 3, outer 9	interpretation open	FEEL	Resolve previous-entry wording against local scope and rule 57
+R34	10.3.2.6	required	cyclic context	both	Acyclic context required	A07c	Cycle returns successful null without diagnostic	interpretation open	FEEL	Check invalid forward references before defining cycle diagnostics
+R35	10.3.2.9.4	required	implicit conversions	both	Singleton conversion and incompatible target handling	dmn_16_test.exs	Native conversion controls pass	verified	DMN	Track constrained types separately
+R36	10.3.2.11	required	name resolution	both	Resolve declared names, classify absent undeclared and null separately	M A01 A02 A01n A02n	Explicit requirements distinguish absence, bare expressions collapse it	interpretation open	FEEL	Define host diagnostic separately from standard result
+R37	10.3.2.13.5,Table 76	required	named built-ins	both	Same result by name and position	N0 N0p L	sum, count, mean, min and max differ on valid lists	deviation	FEEL	Complete signatures and normalize before defaults
+R38	10.3.2.13.5,Table 64	required	named closures	both	Bind omitted y to null so x remains 4	N2 N3 N4 N0f	Partial named calls rejected, full named call succeeds	deviation	FEEL	Separate positional arity from named binding
+R39	10.3.1.2 rule 46,Table 50	required	quantified expressions	both	Support multiple bindings for some and every	C4 Q1 Q2	Both multi-binding expressions fail parsing	deviation	FEEL	Add repeated bindings and scope tests
+R40	10.3.2.14	required	iteration	both	Cross-product order and partial accumulator	Q3 Q4	[4,5,5,6] and [1,1,2,6]	verified	FEEL	Keep order tests
+R41	10.3.2.15 Table 50	required	conditional	both	Only active branch supplies result	A06 A06b	5 versus null or 0	verified	FEEL	Check branch diagnostics after adding observation
+R42	10.3.2.15 Table 50	required	nonboolean conditional	both	Reconcile else branch with domain constraints	C3	Type error	interpretation open	FEEL	Review invalid condition domain
+R43	10.3.2.16,7.3.8	required	semantic errors	FEEL	Report or log semantic errors and return null	C1 C2 D	Silent null for division and tuple error for duplicate keys	deviation	FEEL	Distinguish parse errors from semantic errors
+R44	10.3.3	required	XML data mapping	FEEL	Support external XML value mapping where applicable	CONFORMANCE.md	No full XML data binding evidence	unverified	DMN	Check applicability and XML mapping independently of model loading
+R45	10.3.4.3 Table 75	required	string length	both	Count Unicode code points	S1 S3 S4 S5 S6	Decomposed accent counts 1 instead of 2 and modified emoji sample 2 instead of 3	deviation	FEEL	Use code-point indexing
+R46	10.3.4.3 Table 75	required	substring	both	Second code point is combining accent	S2	Returns x	deviation	FEEL	Align indexing with length
+R47	10.3.4.1–11	required	built-in signatures	both	All defined domains, conversions and overloads	F L + dmn_16_test.exs	86 implementation names exercised, signature coverage incomplete	unverified	FEEL	Map every Table 73 onward overload including named and malformed arguments
+R48	10.4	required	decision services	both	Return same value as underlying decision for one output	A03 A04 A06 G + boxic_dmn_test.exs	Observed direct and service controls agree	verified	DMN	Keep multi-decision evidence separate
+R49	10.5	required	boxed expressions	DMN	Support admitted list, context, invocation, relation and iterator forms	boxic_dmn_test.exs + dmn_16_test.exs	Positive fixtures pass, full shape coverage unproved	unverified	DMN	Add construct and nesting cross-product
+R50	10.3.2.13	required	recursive closures	both	Resolve rules for self reference in local function body	C20 C21 + recursive BKM fixture	Unknown identifier for local function, BKM fixture succeeds	interpretation open	FEEL	Separate local self-binding from BKM recursion
+R51	11.1	recommended	warning reporting	B-FEEL	Warn on errors despite recovery	A03 A04 D	Typed defaults and no captured warnings	deviation	FEEL	Design observable warnings independently of value return
+R52	11.2	required	boolean results	B-FEEL	Two-valued comparison and incompatible inequality	A02 C16 C17 C18 B1	false except incompatible inequality true	verified	FEEL	Retain controls
+R53	11.3	required	numeric aggregation	B-FEEL	Ignore text in positional sum and return zero on empty input	A05 Y3	15 and 0	verified	FEEL	Keep named calls separate
+R54	11.3	required	C+ table	B-FEEL	Sum numeric outputs of matching rows	A08 SUM text and mixed	0 and 15, with no-match behavior separate	verified	DMN	Retain controls
+R55	11.3,11.7	required	named aggregate filtering	B-FEEL	Ignore mixed nonnumeric values with named list	N1 B7 B8	0, empty list and 0 instead of 15, [1] and 2	deviation	FEEL	Filter after binding names
+R56	11.4	required	string defaults	B-FEEL	Invalid lower case input recovers empty string	B2	Empty string	verified	FEEL	Keep control
+R57	11.5	required	date defaults	B-FEEL	Invalid date recovers epoch	A04 C10 + b_feel_test.exs	1970-01-01 matches literal epoch	verified	FEEL	Retain separate valid control
+R58	11.6	required	duration defaults	B-FEEL	Invalid duration recovers zero months	B3	Zero months	verified	FEEL	Add other subtype signatures
+R59	11.7	required	list defaults	B-FEEL	Invalid split recovers empty collection	B4	Empty list	verified	FEEL	Keep control
+R60	11.8	required	range defaults	B-FEEL	Invalid range matches nothing	B5 + b_feel_test.exs	0 excluded and both endpoints open	verified	FEEL	Keep control
+R61	11.9	required	addition and subtraction	B-FEEL	Coerce number or string per precedence	B10 Y15 Y16 Y17	1, 1, n=1 and empty string	verified	FEEL	Expand temporal pairs
+R62	11.10	required	multiply and divide	B-FEEL	Convert mismatched operands	Y1 B12	Zero duration and zero	verified	FEEL	Review same-type division separately
+R63	11.1,11.10	required	division by zero	B-FEEL	Resolve fallback for compatible numeric types with invalid divisor	A03 B11	Zero with no warning	interpretation open	FEEL	Check general recovery versus conversion wording
+R64	11.11	required	power	B-FEEL	Convert both operands to numbers	B6	8	verified	FEEL	Retain control
+R65	13.1	required	incomplete models	DMN	Separate inspection from executable models	strict_loading_test.exs + construct ledger	Partial inspection, complete interchange unproved	unverified	DMN	Inventory absent logic and unsupported shapes
+R66	13.2–3	required	schema provenance	DMN	Use matching normative artifacts	evidence.json	Eight package files match official content after CRLF normalization	verified	DMN	Verify digests before each release
+R67	13.3	required	native writer	DMN	Preserve source version and safe round trips	native_interchange_corpus_test.exs	Three writable examples preserve tested results and schema validity	verified	DMN	Retain both profiles
+R68	13.3,14.4	required	full document fidelity	DMN	Assess preservation of layout and unmodeled content	writer.json.gz	74 selected rejections including diagram loss	unverified	DMN	Inventory unretained content before expanding interchange claim
+R69	14.1–5	conditional	DMNDI rendering	DMN	Draw notation when renderer provided	construct ledger	Renderer outside package scope	inapplicable	DMN	Assess separately for a modeling application
+R70	2.1	optional	Java PMML ONNX	DMN	Optional function kinds can be declined	0076 + dmn_16_test.exs	18 Java cases excluded from supported scope, ONNX and PMML unsupported	inapplicable	DMN	Retain explicit unsupported outcomes
+R71	extension	product	host functions	both	Only trusted registry, exceptions redacted	external_functions_test.exs + boxic_dmn_test.exs	Registry tests pass	verified	FEEL	Keep separate from Java claims
+R72	extension	product	XML boundary	DMN	Enforce confined import and XML limits	strict_loading_test.exs + xml_writer_security_test.exs	Focused boundary examples pass	verified	DMN	Keep host authority unchanged
+R73	extension	product	parallel evaluation	both	No shared dialect state	P	50 nil and 50 zero	verified	FEEL	Recheck warning isolation after implementation
+R74	evidence	product	report denominator	TCK	Surface execution errors in headline coverage	upstream.json.gz	100 percent compatibility while 31 cases error	deviation	TCK	Report all outcomes and fail gates on errors
+R75	evidence	product	expected errors	TCK	Separate matched null from observed diagnostics	pinned.json.gz	204 expected-error passes have no recorded error	unverified	TCK	Require independent observation before claiming diagnostics
+R76	evidence	product	comparator	TCK	Track exact values separately from normalization	R + pinned.json.gz	80 positive passes differ at JSON level	unverified	TCK	Review type conversions and decimal tolerance case by case
+R77	8.3.2 Table 34	required	single output export	DMN	Single output omits name and typeRef	V writer	Validation and XSD pass but 1.6 export preserves both forbidden attributes	deviation	DMN	Diagnose before emission and correct authoring fixtures

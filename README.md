@@ -353,8 +353,9 @@ policies, invalid aggregations, and invalid decision-service references.
 
 ## Testing and compliance
 
-The [DMN 1.6 compliance audit plan](DMN_16_COMPLIANCE_PLAN.md) tracks
-how to assess the 1.6 features and B-FEEL alongside the pinned DMN 1.5 corpus.
+The [DMN 1.6 audit](compatibility/audit-1.6/README.md) records known gaps
+in named FEEL calls, B-FEEL recovery, table evaluation, validation, imports
+and export. Boxic makes no DMN conformance level claim.
 
 Boxic uses three complementary test layers:
 
@@ -381,7 +382,7 @@ mix tck --all --soft-fail --report artifacts/tck-full --format both
 
 ### Current compatibility report
 
-The committed reports were generated on Elixir 1.20.0 / OTP 29 against DMN
+The FEEL 0.4.0 and DMN 0.4.1 audit reports were generated on Elixir 1.20.0 / OTP 29 against DMN
 TCK commit `0456e1a2fa5b9c2382cc7380cc6b95f0031e4793`.
 
 | Suite | Passed | Unsupported | Failed / missing / error | Suite coverage | Supported-scope compatibility |
@@ -390,13 +391,11 @@ TCK commit `0456e1a2fa5b9c2382cc7380cc6b95f0031e4793`.
 | DMN | 1,501 | 0 | 0 | 100% | 100% |
 | Combined | 3,543 | 18 | 0 | 99.49% | 100% |
 
-These results provide strong evidence that Boxic implements DMN **compliance
-level 3**: it executes the Level 3 FEEL language and boxed-expression cases,
-as well as the Level 1 and Level 2 cases beneath them. This is a tested
-compatibility claim against the pinned official corpus, not a claim of formal
-OMG certification.
+These counts measure normalized result nodes in the pinned corpus. All 160
+model files use the DMN 1.5 namespace. None declares B-FEEL. The 100% column
+uses the supported denominator. Check errors and coverage separately.
 
-The sole exception is the 18-case `0076-feel-external-java` group. Those cases
+The only unsupported group in this run is the 18-case `0076-feel-external-java` group. Those cases
 specifically require JVM class lookup, Java method signatures, primitive
 conversion, and reflection. Boxic runs natively on the BEAM and deliberately
 reports them as `unsupported`; they are never skipped or counted as passing.
@@ -404,7 +403,9 @@ The allowlisted Elixir external-function registry supplies the equivalent host
 integration for Elixir applications without pretending to implement Java
 interop.
 
-The source reports are
+The [audit metadata](compatibility/audit-1.6/evidence.json) identifies the
+fresh [FEEL](compatibility/audit-1.6/feel.json.gz) and
+[DMN](compatibility/audit-1.6/dmn.json.gz) results. Historical 0.2.0 CI baselines remain in
 [`compatibility/feel-implemented-0456e1a2.json`](compatibility/feel-implemented-0456e1a2.json)
 and
 [`compatibility/dmn-implemented-0456e1a2.json`](compatibility/dmn-implemented-0456e1a2.json).

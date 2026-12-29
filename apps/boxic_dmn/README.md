@@ -143,6 +143,10 @@ Compatibility Kit revision `0456e1a2fa5b9c2382cc7380cc6b95f0031e4793`, the
 DMN suite passes all 1,501 selected cases. This result covers the DMN suite;
 the separate FEEL suite is reported by `boxic_feel`.
 
+The pinned models use DMN 1.5. This count gives no direct evidence for
+B-FEEL or 1.6 export. See the known limits in the capability contract
+before relying on constrained results, ordered defaults or named imports.
+
 Evaluator results, strict schema loading, imports, and native writer round
 trips are recorded as independent evidence. TCK models containing unmodeled
 extensions or DMNDI remain explicitly non-writable; they are never silently

@@ -1,0 +1,285 @@
+{
+  "derived": {
+    "expected_error_passes_without_error": 204,
+    "metadata": {
+      "dmn_model_namespace": "https://www.omg.org/spec/DMN/20230324/MODEL/",
+      "dmn_package_version": "0.4.1",
+      "dmn_specification_version": "1.6",
+      "dmn_tck_commit": "derived-0456e1a2-dmn16",
+      "elixir_version": "1.20.0",
+      "engine_version": "0.4.1",
+      "execution_date": "2026-12-29T11:46:42.059319Z",
+      "feel_namespace": "https://www.omg.org/spec/DMN/20230324/FEEL/",
+      "feel_package_version": "0.4.0",
+      "otp_version": "29",
+      "profile": null,
+      "report_schema_version": "2.1",
+      "source_commit": "unknown",
+      "source_dirty": null,
+      "suite": null
+    },
+    "paths": {
+      "compliance-level-2": 126,
+      "compliance-level-3": 3385,
+      "non-compliant": 50
+    },
+    "sha256": "90d71364f9e9f13bfed2a332166758c31f892b14e6bde27a2693245dfcc72d0a",
+    "summary": {
+      "compatibility_percent": 100.0,
+      "corpus_total": 3561,
+      "coverage_percent": 99.49,
+      "disabled": 0,
+      "error": 0,
+      "excluded_by_suite": 0,
+      "failed": 0,
+      "missing": 0,
+      "passed": 3543,
+      "suite_coverage_percent": 99.49,
+      "suite_total": 3561,
+      "supported": 3543,
+      "total": 3561,
+      "unsupported": 18
+    }
+  },
+  "dmn": {
+    "metadata": {
+      "dmn_model_namespace": "https://www.omg.org/spec/DMN/20230324/MODEL/",
+      "dmn_package_version": "0.4.1",
+      "dmn_specification_version": "1.6",
+      "dmn_tck_commit": "0456e1a2fa5b9c2382cc7380cc6b95f0031e4793",
+      "elixir_version": "1.20.0",
+      "engine_version": "0.4.1",
+      "execution_date": "2026-12-29T11:51:23.709207Z",
+      "feel_namespace": "https://www.omg.org/spec/DMN/20230324/FEEL/",
+      "feel_package_version": "0.4.0",
+      "otp_version": "29",
+      "profile": "implemented",
+      "report_schema_version": "2.1",
+      "source_commit": "746542050b9cc923a6702ad3a6b280e122e048d0",
+      "source_dirty": false,
+      "suite": "dmn"
+    },
+    "sha256": "d5e0255879b0bed6fb7dbc74a18630aaba5fa64db92b23ff6bf29d06023ce85c",
+    "summary": {
+      "compatibility_percent": 100.0,
+      "corpus_total": 3561,
+      "coverage_percent": 42.15,
+      "disabled": 0,
+      "error": 0,
+      "excluded_by_suite": 2060,
+      "failed": 0,
+      "missing": 0,
+      "passed": 1501,
+      "suite_coverage_percent": 100.0,
+      "suite_total": 1501,
+      "supported": 1501,
+      "total": 1501,
+      "unsupported": 0
+    }
+  },
+  "feel": {
+    "metadata": {
+      "dmn_model_namespace": "https://www.omg.org/spec/DMN/20230324/MODEL/",
+      "dmn_package_version": "0.4.1",
+      "dmn_specification_version": "1.6",
+      "dmn_tck_commit": "0456e1a2fa5b9c2382cc7380cc6b95f0031e4793",
+      "elixir_version": "1.20.0",
+      "engine_version": "0.4.1",
+      "execution_date": "2026-12-29T11:51:15.063407Z",
+      "feel_namespace": "https://www.omg.org/spec/DMN/20230324/FEEL/",
+      "feel_package_version": "0.4.0",
+      "otp_version": "29",
+      "profile": "implemented",
+      "report_schema_version": "2.1",
+      "source_commit": "746542050b9cc923a6702ad3a6b280e122e048d0",
+      "source_dirty": false,
+      "suite": "feel"
+    },
+    "sha256": "01318276f2ae9eec4272491fb32d8641abb0831bf6bf2c6e975ec8c58c408bc5",
+    "summary": {
+      "compatibility_percent": 100.0,
+      "corpus_total": 3561,
+      "coverage_percent": 57.34,
+      "disabled": 0,
+      "error": 0,
+      "excluded_by_suite": 1501,
+      "failed": 0,
+      "missing": 0,
+      "passed": 2042,
+      "suite_coverage_percent": 99.13,
+      "suite_total": 2060,
+      "supported": 2042,
+      "total": 2060,
+      "unsupported": 18
+    }
+  },
+  "pinned": {
+    "expected_error_passes_without_error": 204,
+    "metadata": {
+      "dmn_model_namespace": "https://www.omg.org/spec/DMN/20230324/MODEL/",
+      "dmn_package_version": "0.4.1",
+      "dmn_specification_version": "1.6",
+      "dmn_tck_commit": "0456e1a2fa5b9c2382cc7380cc6b95f0031e4793",
+      "elixir_version": "1.20.0",
+      "engine_version": "0.4.1",
+      "execution_date": "2026-12-29T11:45:57.636361Z",
+      "feel_namespace": "https://www.omg.org/spec/DMN/20230324/FEEL/",
+      "feel_package_version": "0.4.0",
+      "otp_version": "29",
+      "profile": null,
+      "report_schema_version": "2.1",
+      "source_commit": "746542050b9cc923a6702ad3a6b280e122e048d0",
+      "source_dirty": false,
+      "suite": null
+    },
+    "paths": {
+      "compliance-level-2": 126,
+      "compliance-level-3": 3385,
+      "non-compliant": 50
+    },
+    "sha256": "6d669da683b1dc79a984fcb993d7bfd97260db00470df38c4062bc635c3bcd0f",
+    "summary": {
+      "compatibility_percent": 100.0,
+      "corpus_total": 3561,
+      "coverage_percent": 99.49,
+      "disabled": 0,
+      "error": 0,
+      "excluded_by_suite": 0,
+      "failed": 0,
+      "missing": 0,
+      "passed": 3543,
+      "suite_coverage_percent": 99.49,
+      "suite_total": 3561,
+      "supported": 3543,
+      "total": 3561,
+      "unsupported": 18
+    }
+  },
+  "schemas": [
+    {
+      "name": "DC.xsd",
+      "normalized": "6c26cd5d9066a8c669ef27414df9f1d5558a2a954f9a8afa0ffd323e24310153",
+      "official": "9f57b8e99b00163a65dfaf5de2a3e3ea4be041a1bb23228044c50693334d59e6",
+      "packaged": "6c26cd5d9066a8c669ef27414df9f1d5558a2a954f9a8afa0ffd323e24310153",
+      "url": "https://www.omg.org/spec/DMN/20230324/DC.xsd",
+      "version": "1.5"
+    },
+    {
+      "name": "DI.xsd",
+      "normalized": "a0f51e004950a2742337934591d949f6c3ca2810c3ec47186a4aea911ae10c7c",
+      "official": "73a5908426f12021da85c9cce74ae70db5ddac1ebe9c9d28d8495f34bea60f07",
+      "packaged": "a0f51e004950a2742337934591d949f6c3ca2810c3ec47186a4aea911ae10c7c",
+      "url": "https://www.omg.org/spec/DMN/20230324/DI.xsd",
+      "version": "1.5"
+    },
+    {
+      "name": "DMN15.xsd",
+      "normalized": "a274a756fa984ab7c7338e07db0f6a3ec2a634392b2a05bda26e2875e2bb48db",
+      "official": "3ffdbc068815b0d94094a43c5c26b1fa1151e09d4a6a83ac637f347c637181f1",
+      "packaged": "3ffdbc068815b0d94094a43c5c26b1fa1151e09d4a6a83ac637f347c637181f1",
+      "url": "https://www.omg.org/spec/DMN/20230324/DMN15.xsd",
+      "version": "1.5"
+    },
+    {
+      "name": "DMNDI15.xsd",
+      "normalized": "ef766374bc0e8e5637731b25dc84e0f2734a60fbe20fb27d13714a8209c671fe",
+      "official": "6e78fe9621d7360c96609523afef3da5ba4fee6a2ad53ec4cd12d126c7795c50",
+      "packaged": "6e78fe9621d7360c96609523afef3da5ba4fee6a2ad53ec4cd12d126c7795c50",
+      "url": "https://www.omg.org/spec/DMN/20230324/DMNDI15.xsd",
+      "version": "1.5"
+    },
+    {
+      "name": "DC.xsd",
+      "normalized": "6c26cd5d9066a8c669ef27414df9f1d5558a2a954f9a8afa0ffd323e24310153",
+      "official": "9f57b8e99b00163a65dfaf5de2a3e3ea4be041a1bb23228044c50693334d59e6",
+      "packaged": "6c26cd5d9066a8c669ef27414df9f1d5558a2a954f9a8afa0ffd323e24310153",
+      "url": "https://www.omg.org/spec/DMN/20180521/DC.xsd",
+      "version": "1.6"
+    },
+    {
+      "name": "DI.xsd",
+      "normalized": "a0f51e004950a2742337934591d949f6c3ca2810c3ec47186a4aea911ae10c7c",
+      "official": "73a5908426f12021da85c9cce74ae70db5ddac1ebe9c9d28d8495f34bea60f07",
+      "packaged": "a0f51e004950a2742337934591d949f6c3ca2810c3ec47186a4aea911ae10c7c",
+      "url": "https://www.omg.org/spec/DMN/20180521/DI.xsd",
+      "version": "1.6"
+    },
+    {
+      "name": "DMN16.xsd",
+      "normalized": "092622204d8dff9022d95f0740785843f970a377842c83bcc518db1a4b88dc4d",
+      "official": "861483990d3df4c771c16e8516bc36a5120ee2051decc1146fcb18e4f0a4a318",
+      "packaged": "861483990d3df4c771c16e8516bc36a5120ee2051decc1146fcb18e4f0a4a318",
+      "url": "https://www.omg.org/spec/DMN/20240513/DMN16.xsd",
+      "version": "1.6"
+    },
+    {
+      "name": "DMNDI15.xsd",
+      "normalized": "ef766374bc0e8e5637731b25dc84e0f2734a60fbe20fb27d13714a8209c671fe",
+      "official": "6e78fe9621d7360c96609523afef3da5ba4fee6a2ad53ec4cd12d126c7795c50",
+      "packaged": "6e78fe9621d7360c96609523afef3da5ba4fee6a2ad53ec4cd12d126c7795c50",
+      "url": "https://www.omg.org/spec/DMN/20230324/DMNDI15.xsd",
+      "version": "1.6"
+    }
+  ],
+  "upstream": {
+    "expected_error_passes_without_error": 203,
+    "metadata": {
+      "dmn_model_namespace": "https://www.omg.org/spec/DMN/20230324/MODEL/",
+      "dmn_package_version": "0.4.1",
+      "dmn_specification_version": "1.6",
+      "dmn_tck_commit": "83608b156ec261462f55d9826ea11bc44f3d9c7d",
+      "elixir_version": "1.20.0",
+      "engine_version": "0.4.1",
+      "execution_date": "2026-12-29T11:42:30.633359Z",
+      "feel_namespace": "https://www.omg.org/spec/DMN/20230324/FEEL/",
+      "feel_package_version": "0.4.0",
+      "otp_version": "29",
+      "profile": null,
+      "report_schema_version": "2.1",
+      "source_commit": "unknown",
+      "source_dirty": null,
+      "suite": null
+    },
+    "paths": {
+      "compliance-level-2": 126,
+      "compliance-level-3": 3419,
+      "non-compliant": 50
+    },
+    "sha256": "0377db7832fdf96c2e3804b905eb3c880638b6b6f1df2c3dd26d87e4cf787ce9",
+    "summary": {
+      "compatibility_percent": 100.0,
+      "corpus_total": 3595,
+      "coverage_percent": 98.64,
+      "disabled": 0,
+      "error": 31,
+      "excluded_by_suite": 0,
+      "failed": 0,
+      "missing": 0,
+      "passed": 3546,
+      "suite_coverage_percent": 98.64,
+      "suite_total": 3595,
+      "supported": 3546,
+      "total": 3595,
+      "unsupported": 18
+    }
+  },
+  "writer": {
+    "metadata": {
+      "dmn_model_namespace": "https://www.omg.org/spec/DMN/20230324/MODEL/",
+      "dmn_package_version": "0.4.1",
+      "dmn_specification_version": "1.5",
+      "dmn_tck_commit": "0456e1a2fa5b9c2382cc7380cc6b95f0031e4793",
+      "feel_namespace": "https://www.omg.org/spec/DMN/20230324/FEEL/",
+      "report_schema_version": "1.0",
+      "source_commit": "746542050b9cc923a6702ad3a6b280e122e048d0",
+      "source_dirty": false
+    },
+    "sha256": "72dd0fb0a898a433449e21a42ff05684b68dfbe6aa4b652b01eb0354fc5daaf1",
+    "summary": {
+      "failed": 0,
+      "rejected": 74,
+      "supported": 0,
+      "total": 74
+    }
+  }
+}

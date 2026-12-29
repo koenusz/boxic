@@ -6,6 +6,15 @@ Track the broader publication-readiness work in
 
 ## Quality gates
 
+- [ ] Record clean source SHA, package versions, toolchain and verified TCK pin.
+- [ ] Check model namespaces and dialects independently of report version fields.
+      Separate pinned, comparison, derived and native evidence.
+- [ ] Require zero failed, missing and error outcomes for the strict release
+      profiles. Review unsupported cases, expected-error diagnostics and
+      normalization changes separately from supported-scope percentages.
+- [ ] Recheck affected [audit findings](compatibility/audit-1.6/README.md)
+      and obtain independent review before expanding conformance claims.
+
 Run the static checks from the umbrella root:
 
 ```bash

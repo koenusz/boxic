@@ -17,6 +17,19 @@ Older, unqualified, and unknown DMN documents may be inspected with
 `Boxic.DMN.inspect_xml/1`. They are not promised to validate, execute, or
 serialize. Boxic never upgrades or downgrades a document implicitly.
 
+## Known limits in 0.4.1
+
+The pinned evaluator corpus uses 1.5 models. Native probes found collisions
+between local and imported decision names, unenforced result constraints
+and missing defaults for unmatched RULE ORDER and OUTPUT ORDER tables.
+A single-output table can retain prohibited name and typeRef attributes
+through 1.6 export even when schema validation succeeds.
+
+Evaluation lacks a documented strict/lenient mode switch. Semantic errors
+may stop evaluation early or produce silent defaults. B-FEEL named list
+calls can yield incorrect values. Validation diagnostics do not provide
+complete runtime error or warning coverage.
+
 ## Public boundaries
 
 - `inspect_xml/1` parses safely and returns a best-effort normalized view. It

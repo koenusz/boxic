@@ -8,6 +8,13 @@ The upstream repository is vendored at the revision recorded in
 documents under `vendor/dmn-tck/TestCases`; local replacement fixtures are not
 part of the compatibility corpus.
 
+Counts are result nodes. Supported-scope compatibility can reach 100%
+even with execution errors. Inspect the error, missing, failed and
+unsupported columns separately. An expected-error pass can record a null
+without an observed diagnostic. Compare report labels with actual model
+namespaces before making version claims. See the
+[audit](../../compatibility/audit-1.6/README.md) for measured examples.
+
 Run a focused group from the umbrella root:
 
 ```bash
