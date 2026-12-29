@@ -84,4 +84,46 @@ defmodule Boxic.DMN.XMLDataTest do
     assert {:ok, model} = DMN.load_xml(model_xml)
     assert {:ok, Decimal.new(12)} == DMN.evaluate_service(model, "Quote", data)
   end
+
+  test "§10.3.3.3.3 qualified salary path retains the lexical prefix" do
+    xml = """
+    <Context xmlns:tns="http://www.example.org" xmlns="http://www.example.org">
+      <tns:Employee><tns:salary>13000</tns:salary></tns:Employee>
+      <Customer><loyalty_level>gold</loyalty_level><credit_limit>10000</credit_limit></Customer>
+      <Customer><loyalty_level>gold</loyalty_level><credit_limit>20000</credit_limit></Customer>
+      <Customer><loyalty_level>silver</loyalty_level><credit_limit>5000</credit_limit></Customer>
+    </Context>
+    """
+
+    types = %{
+      ["Context", "tns$Employee", "tns$salary"] => :number,
+      ["Context", "Customer", "credit_limit"] => :number
+    }
+
+    assert {:ok, ctx} = XMLData.qualified_context(xml, types)
+
+    assert {:ok, Decimal.new(13_000)} ==
+             Boxic.FEEL.evaluate("Context.tns$Employee.tns$salary", ctx)
+
+    assert {:ok, Decimal.new(35_000)} ==
+             Boxic.FEEL.evaluate("sum(Context.Customer.credit_limit)", ctx)
+
+    assert {:ok, local} = XMLData.context(xml)
+    assert {:ok, "13000"} = Boxic.FEEL.evaluate("Context.Employee.salary", local)
+  end
+
+  test "qualified names keep aliases, attributes and projections distinct" do
+    xml = """
+    <p:Root xmlns:p="urn:x" xmlns:q="urn:x">
+      <p:item p:id="1" q:id="2"/><p:item p:id="3" q:id="4"/><q:item>five</q:item>
+    </p:Root>
+    """
+
+    assert {:ok, ctx} =
+             XMLData.qualified_context(xml, %{["p$Root", "p$item", "@q$id"] => :number})
+
+    assert {:ok, ["1", "3"]} = Boxic.FEEL.evaluate("p$Root.p$item.p$id", ctx)
+    assert {:ok, Decimal.new(6)} == Boxic.FEEL.evaluate("sum(p$Root.p$item.q$id)", ctx)
+    assert {:ok, "five"} = Boxic.FEEL.evaluate("p$Root.q$item", ctx)
+  end
 end

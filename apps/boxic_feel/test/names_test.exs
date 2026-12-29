@@ -56,4 +56,23 @@ defmodule Boxic.FEEL.NamesTest do
     assert {:ok, "'\n"} = FEEL.evaluate(~S|"\'\n"|)
     assert {:ok, %Decimal{coef: 2}} = FEEL.evaluate("1 + // note\r1")
   end
+
+  test "dollar qualification requires the matching name in the current scope" do
+    ctx = %{"order" => %{"p$price" => true}, "elsewhere" => %{"p$price2" => true}}
+    assert {:ok, true} = FEEL.evaluate("order.p$price", ctx)
+    assert {:ok, "p$price"} = FEEL.evaluate(~s|"p$price"|, ctx)
+
+    for expr <- [
+          "p$price",
+          "order.q$price",
+          "elsewhere.p$price",
+          "order.p$price2",
+          "order.p $price",
+          "order.p$ price",
+          "order.p$$price",
+          "$price"
+        ] do
+      assert {:error, %{code: :invalid_syntax}} = FEEL.parse(expr, ctx), expr
+    end
+  end
 end

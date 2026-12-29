@@ -63,6 +63,9 @@ defmodule Boxic.FEEL.Names do
   defp index(name, names) when is_binary(name) do
     if String.valid?(name) and Regex.match?(~r/[^a-zA-Z0-9_]/, name) do
       case Tokenizer.name_tokens(name) do
+        {:ok, [{:qualified_name, _} | _] = tokens} ->
+          if Enum.all?(tokens, &part?/1), do: put(names, tokens, name), else: names
+
         {:ok, [{:identifier, _}, _ | _] = tokens} ->
           if Enum.all?(tokens, &part?/1), do: put(names, tokens, name), else: names
 
@@ -76,7 +79,7 @@ defmodule Boxic.FEEL.Names do
 
   defp index(_, names), do: names
 
-  defp part?({kind, _}), do: kind in [:identifier, :number, :boolean, :null]
+  defp part?({kind, _}), do: kind in [:identifier, :qualified_name, :number, :boolean, :null]
 
   defp part?(token),
     do:

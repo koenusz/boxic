@@ -31,8 +31,13 @@ defmodule Boxic.FEEL.Tokenizer do
 
   def tokens(expression, context) when is_binary(expression) do
     if String.valid?(expression) do
-      with {:ok, tokens} <- tokenize(expression, []),
-           do: {:ok, Boxic.FEEL.Names.resolve(tokens, context)}
+      with {:ok, tokens} <- tokenize(expression, []) do
+        resolved = Boxic.FEEL.Names.resolve(tokens, context)
+
+        if Enum.any?(resolved, &match?({:qualified_name, _}, &1)),
+          do: {:error, error(:invalid_syntax, "qualified name is not in scope")},
+          else: {:ok, resolved}
+      end
     else
       {:error, error(:invalid_syntax, "expression is not valid UTF-8")}
     end
@@ -123,34 +128,45 @@ defmodule Boxic.FEEL.Tokenizer do
        when name_start(char) do
     {word, remaining} = take_while(input, &identifier_char?/1)
 
-    token =
-      case word do
-        "true" -> {:boolean, true}
-        "false" -> {:boolean, false}
-        "null" -> {:null, nil}
-        "and" -> :and
-        "or" -> :or
-        "not" -> :not
-        "for" -> :for
-        "in" -> :in
-        "between" -> :between
-        "instance" -> :instance
-        "of" -> :of
-        "return" -> :return
-        "some" -> :some
-        "every" -> :every
-        "satisfies" -> :satisfies
-        "function" -> :function
-        "if" -> :if
-        "then" -> :then
-        "else" -> :else
-        _ -> {:identifier, word}
-      end
+    # §10.3.3.3.3. Only a scoped XML-style name may absorb this token.
+    # A dollar sign remains illegal in ordinary FEEL identifiers.
+    case remaining do
+      <<"$", c::utf8, _::binary>> when name_start(c) and c != ?? ->
+        <<"$", suffix::binary>> = remaining
+        {local, tail} = take_while(suffix, &identifier_char?/1)
+        tokenize(tail, [{:qualified_name, word <> "$" <> local} | acc])
 
-    tokenize(remaining, [token | acc])
+      _ ->
+        tokenize(remaining, [word_token(word) | acc])
+    end
   end
 
   defp tokenize(_input, _acc), do: {:error, error(:invalid_syntax, "invalid token")}
+
+  defp word_token(word) do
+    case word do
+      "true" -> {:boolean, true}
+      "false" -> {:boolean, false}
+      "null" -> {:null, nil}
+      "and" -> :and
+      "or" -> :or
+      "not" -> :not
+      "for" -> :for
+      "in" -> :in
+      "between" -> :between
+      "instance" -> :instance
+      "of" -> :of
+      "return" -> :return
+      "some" -> :some
+      "every" -> :every
+      "satisfies" -> :satisfies
+      "function" -> :function
+      "if" -> :if
+      "then" -> :then
+      "else" -> :else
+      _ -> {:identifier, word}
+    end
+  end
 
   defp parse_at_literal(value) do
     cond do
