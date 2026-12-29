@@ -23,6 +23,36 @@ def deps do
 end
 ```
 
+## Inspecting expression languages (unreleased)
+
+Use `Boxic.DMN.expression_languages/1` to check a normalized model before
+editing or publishing it. The result includes the definitions default and
+effective dialect at each expression location. Imported nodes use their
+declaring document's default. The keys follow the normalized model and use
+zero-based indexes.
+
+```elixir
+{:ok, languages} = Boxic.DMN.expression_languages(model)
+default = Map.fetch!(languages, :definitions)
+overrides = Enum.reject(languages, fn {_location, dialect} -> dialect == default end)
+```
+
+For a top-level decision table with ID `"d"` on the decision, the first
+rule's first output is keyed by
+`{{:decision, "d", :expression}, :rules, 0, :output_entries, 0}`.
+A default output uses `{{:decision, "d", :expression}, :outputs, 0, :default_output}`.
+Nested locations wrap their parent path. A BKM starts with `{:bkm, id, :expression}`.
+The inventory includes normalized type constraints and allowed values.
+Unsupported language declarations return errors with their locations.
+
+## Optional host types
+
+With the development version of `boxic_feel`, evaluation accepts
+`extensions: [Boxic.Money]` when the separate `boxic_money` package is installed.
+The extension applies to expressions and decision-table tests for that call.
+The model still determines the dialect. Native values can pass through
+untyped variables. Models that use these operations depend on host support.
+
 ## Quick start
 
 Load XML explicitly, validate its normalized model, and evaluate a decision:
