@@ -178,11 +178,17 @@ defmodule Boxic.FEEL.BuiltinTypes do
   defp leaf({:list, t}), do: leaf(t)
   defp leaf(t), do: t
 
-  def common(types) do
-    case types |> Enum.reject(&(&1 == "Null")) |> Enum.uniq() do
-      [] -> "Null"
-      [t] -> t
-      _ -> "Any"
-    end
+  # A branch or collection retains fields guaranteed by every alternative.
+  def common(types), do: Enum.reduce(types, "Null", &join/2)
+  defp join(t, t), do: t
+  defp join(t, "Null"), do: t
+  defp join("Null", t), do: t
+  defp join({kind, a}, {kind, b}) when kind in [:list, :range], do: {kind, join(a, b)}
+
+  defp join({:context, a}, {:context, b}) do
+    fields = for {key, t} <- a, Map.has_key?(b, key), into: %{}, do: {key, join(t, b[key])}
+    {:context, fields}
   end
+
+  defp join(_, _), do: "Any"
 end

@@ -242,26 +242,26 @@ defmodule Boxic.FEEL.Types do
       {:builtin, name} ->
         with {:ok, ordered} <- Builtins.normalize_args(name, args) do
           actual = Enum.map(ordered, &infer(&1, bindings))
-          builtin_result(name, ordered, actual, bindings.closure)
+          builtin_result(name, Enum.map(ordered, &known(&1, bindings)), actual, bindings.closure)
         else
           _ -> :unknown
         end
 
+      {:closure, _, _, _} = closure ->
+        closure_result(closure, args, bindings)
+
+      {:registered, entry} ->
+        registered_result(entry, args, bindings)
+
       {:function, params, type} ->
-        actual = Enum.map(args, &infer(&1, bindings))
-        if arguments?(actual, params, bindings.closure), do: type, else: :unknown
+        if compatible_call?(args, params, bindings), do: type, else: :unknown
 
       _ ->
         :unknown
     end
   end
 
-  defp infer({:function, params, body}, bindings) do
-    local =
-      Enum.map(params, fn {key, type} -> {key, resolve(type || "Any", bindings.closure)} end)
-
-    {:function, Enum.map(local, &elem(&1, 1)), infer(body, Map.merge(bindings, Map.new(local)))}
-  end
+  defp infer({:function, params, body}, bindings), do: {:closure, params, body, bindings}
 
   defp infer({:unary, :negate, expr}, bindings), do: infer(expr, bindings)
   defp infer({:unary, :not, _}, _), do: "boolean"
@@ -269,22 +269,34 @@ defmodule Boxic.FEEL.Types do
   defp infer(nil, _), do: "Null"
 
   defp infer({:identifier, key}, bindings) do
-    Map.get_lazy(bindings, key, fn ->
-      case Map.fetch(bindings.closure, key) do
-        {:ok, value} ->
-          value_type(value)
+    case Map.fetch(bindings, key) do
+      {:ok, {:argument, type, _}} ->
+        type
 
-        :error ->
-          case Builtins.resolve(key) do
-            {:ok, nil} -> :unknown
-            {:ok, fun} -> fun
-          end
-      end
-    end)
+      {:ok, type} ->
+        type
+
+      :error ->
+        case Map.fetch(bindings.closure, key) do
+          {:ok, value} ->
+            value_type(value)
+
+          :error ->
+            case Builtins.resolve(key) do
+              {:ok, nil} -> :unknown
+              {:ok, fun} -> fun
+            end
+        end
+    end
   end
 
-  defp infer({:if, _, yes, no}, bindings),
-    do: BuiltinTypes.common([infer(yes, bindings), infer(no, bindings)])
+  defp infer({:if, condition, yes, no}, bindings) do
+    case known(condition, bindings) do
+      {:literal, true} -> infer(yes, bindings)
+      {:literal, false} -> infer(no, bindings)
+      _ -> BuiltinTypes.common([infer(yes, bindings), infer(no, bindings)])
+    end
+  end
 
   defp infer({:path, expr, key}, bindings),
     do: property(infer(expr, bindings), key, bindings.closure)
@@ -337,12 +349,13 @@ defmodule Boxic.FEEL.Types do
   end
 
   defp infer({:context, entries}, bindings) do
-    fields =
-      Enum.reduce(entries, %{}, fn {key, expr}, fields ->
-        Map.put(fields, key, infer(expr, Map.merge(bindings, fields)))
+    {fields, _scope} =
+      Enum.map_reduce(entries, bindings, fn {key, expr}, scope ->
+        type = infer(expr, scope)
+        {{key, type}, Map.put(scope, key, {:argument, type, known(expr, scope)})}
       end)
 
-    {:context, fields}
+    {:context, Map.new(fields)}
   end
 
   defp infer({:list, items}, bindings),
@@ -357,14 +370,156 @@ defmodule Boxic.FEEL.Types do
 
   defp infer(_, _), do: :unknown
 
+  defp compatible_call?(args, params, bindings) do
+    length(args) == length(params) and
+      Enum.all?(Enum.zip(args, params), fn {arg, param} ->
+        converted_type(infer(arg, bindings), param, known(arg, bindings), bindings.closure) !=
+          :invalid
+      end)
+  end
+
+  # Bind types at the call site while resolving free names at the declaration.
+  # An indirect call may pass a closure to itself. Do not unfold it recursively.
+  defp closure_result({:closure, params, body, scope}, args, caller) do
+    active = Map.get(caller, :active, [])
+    names = Enum.map(params, &elem(&1, 0))
+
+    with false <- body in active,
+         {:ok, ordered} <- bind_arguments(names, args, %{}),
+         {:ok, local} <- bind_types(params, ordered, scope, caller) do
+      infer(body, Map.put(local, :active, [body | active]))
+    else
+      _ -> :unknown
+    end
+  end
+
+  defp bind_arguments([], [], bound), do: {:ok, bound}
+
+  defp bind_arguments(names, [{:named_arg, key, expr} | rest], bound) do
+    if key in names,
+      do: bind_arguments(List.delete(names, key), rest, Map.put(bound, key, expr)),
+      else: :error
+  end
+
+  defp bind_arguments([key | names], [expr | rest], bound),
+    do: bind_arguments(names, rest, Map.put(bound, key, expr))
+
+  defp bind_arguments(_, _, _), do: :error
+
+  defp bind_types(params, ordered, scope, caller) do
+    Enum.reduce_while(params, {:ok, scope}, fn {key, target}, {:ok, local} ->
+      expr = Map.fetch!(ordered, key)
+      hint = known(expr, caller)
+
+      actual = infer(expr, caller)
+      declared = resolve(target || "Any", scope.closure)
+
+      case converted_type(actual, declared, hint, scope.closure) do
+        :invalid ->
+          {:halt, :error}
+
+        type ->
+          fact = converted_hint(actual, type, hint)
+          {:cont, {:ok, Map.put(local, key, {:argument, type, fact})}}
+      end
+    end)
+  end
+
+  defp converted_hint(t, t, hint), do: hint
+  defp converted_hint({:list, _}, _, {:list, [v]}), do: v
+  defp converted_hint(_, {:list, _}, hint), do: {:list, [hint]}
+  defp converted_hint(_, _, _), do: nil
+
+  # §10.3.2.9.4 conversions belong to invocations, never to the contravariant
+  # comparison of two function signatures. Unwrap only proven singletons.
+  defp converted_type(actual, {:named, item}, hint, c),
+    do: converted_type(actual, expand(item, c, []), hint, c)
+
+  defp converted_type("date", "date_time", _, _), do: "date_time"
+
+  defp converted_type({:list, t} = list, target, hint, c) do
+    cond do
+      conforms?(list, target, c) ->
+        list
+
+      match?({:list, [_]}, hint) and not match?({:list, _}, target) ->
+        converted_type(t, target, nil, c)
+
+      true ->
+        :invalid
+    end
+  end
+
+  defp converted_type(actual, {:list, t}, _, c) do
+    if conforms?(actual, t, c), do: {:list, actual}, else: :invalid
+  end
+
+  defp converted_type(actual, target, _, c),
+    do: if(conforms?(actual, target, c), do: actual, else: :invalid)
+
+  # Propagate literal facts only. Never invoke a function to learn a value.
+  defp known({:identifier, key}, bindings) do
+    case Map.fetch(bindings, key) do
+      {:ok, {:argument, _, hint}} ->
+        hint
+
+      :error ->
+        case Map.get(bindings.closure, key) do
+          [v] -> {:list, [{:literal, v}]}
+          v when is_boolean(v) or is_binary(v) -> {:literal, v}
+          _ -> nil
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp known({:literal, _} = expr, _), do: expr
+  defp known({:list, _} = expr, _), do: expr
+  defp known(_, _), do: nil
+
   defp callable({:identifier, name} = expr, bindings) do
     case ExternalFunctions.resolve(bindings.closure, name) do
-      {:ok, fun} -> fun
-      :error -> infer(expr, bindings)
+      {:ok, {:external_function, _}} ->
+        {registry, _} = Map.fetch!(bindings.closure, ExternalFunctions)
+        {:registered, Map.fetch!(registry.entries, name)}
+
+      {:ok, fun} ->
+        fun
+
+      :error ->
+        infer(expr, bindings)
     end
   end
 
   defp callable(expr, bindings), do: infer(expr, bindings)
+
+  # Registry metadata is a boundary contract, not permission to run a host
+  # function during inspection. Untyped callbacks have no known result type.
+  defp registered_result(%{parameters: parameters, returns: returns}, args, bindings) do
+    params =
+      case List.last(parameters) do
+        {:varargs, t} ->
+          fixed = Enum.drop(parameters, -1)
+          fixed ++ List.duplicate(t, max(0, length(args) - length(fixed)))
+
+        _ ->
+          parameters
+      end
+
+    actual = Enum.map(args, &infer(&1, bindings))
+
+    if arguments?(actual, Enum.map(params, &boundary_type/1), bindings.closure),
+      do: boundary_type(returns),
+      else: :unknown
+  end
+
+  defp boundary_type(t) when t in [:number, :float, :integer], do: "number"
+  defp boundary_type(t) when t in [:char, :string], do: "string"
+  defp boundary_type(:boolean), do: "boolean"
+  defp boundary_type(:feel), do: "Any"
+  defp boundary_type(_), do: :invalid
 
   defp builtin_result("range", [{:literal, text}], _, _) when is_binary(text) do
     case Range.parse_literal(text) do
@@ -388,10 +543,23 @@ defmodule Boxic.FEEL.Types do
        when is_binary(key),
        do: {:context, Map.put(fields, key, type)}
 
-  defp builtin_result(name, _, actual, context) do
-    BuiltinTypes.signatures(name, actual)
-    |> Enum.find_value(:unknown, fn {params, result} ->
+  defp builtin_result(name, hints, actual, context) do
+    signatures = BuiltinTypes.signatures(name, actual)
+
+    Enum.find_value(signatures, fn {params, result} ->
       if arguments?(actual, params, context), do: result
+    end) || singleton_result(signatures, hints, actual, context)
+  end
+
+  defp singleton_result(signatures, hints, actual, context) do
+    coerced =
+      Enum.zip_with(actual, hints, fn
+        {:list, t}, {:list, [_]} -> t
+        t, _ -> t
+      end)
+
+    Enum.find_value(signatures, :unknown, fn {params, result} ->
+      if arguments?(coerced, params, context), do: result
     end)
   end
 
@@ -513,6 +681,14 @@ defmodule Boxic.FEEL.Types do
 
   defp conforms?({:context, s}, {:context, t}, c),
     do: Enum.all?(t, fn {k, v} -> Map.has_key?(s, k) and conforms?(s[k], v, c) end)
+
+  defp conforms?({:closure, params, body, scope}, {:function, args, output}, context) do
+    declared = Enum.map(params, fn {_, t} -> resolve(t || "Any", scope.closure) end)
+    bound = Map.new(Enum.zip(params, args), fn {{key, _}, t} -> {key, t} end)
+
+    arguments?(args, declared, context) and
+      conforms?(infer(body, Map.merge(scope, bound)), output, context)
+  end
 
   defp conforms?({:builtin, name}, {:function, args, output}, context) do
     Enum.any?(BuiltinTypes.signatures(name, args), fn {params, result} ->
