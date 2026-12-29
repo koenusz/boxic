@@ -242,8 +242,7 @@ defmodule Boxic.FEEL.Types do
     case callable(callee, bindings) do
       {:builtin, name} ->
         with {:ok, ordered} <- Builtins.normalize_args(name, args) do
-          actual = Enum.map(ordered, &infer(&1, bindings))
-          builtin_result(name, Enum.map(ordered, &known(&1, bindings)), actual, bindings.closure)
+          infer_builtin(name, ordered, bindings)
         else
           _ -> :unknown
         end
@@ -339,13 +338,8 @@ defmodule Boxic.FEEL.Types do
   end
 
   defp infer({:context, entries}, bindings) do
-    {fields, _scope} =
-      Enum.map_reduce(entries, bindings, fn {key, expr}, scope ->
-        type = infer(expr, scope)
-        {{key, type}, Map.put(scope, key, {:argument, type, known(expr, scope)})}
-      end)
-
-    {:context, Map.new(fields)}
+    {type, _scope} = infer_fields(entries, bindings)
+    type
   end
 
   defp infer({:list, items}, bindings),
@@ -448,8 +442,8 @@ defmodule Boxic.FEEL.Types do
   end
 
   defp converted_hint(t, t, hint), do: hint
-  defp converted_hint({:list, _}, _, {:list, [v]}), do: v
-  defp converted_hint(_, {:list, _}, hint), do: {:list, [hint]}
+  defp converted_hint({:list, _}, _, {:list, [v], scope}), do: known(v, scope)
+  defp converted_hint(_, {:list, _}, hint), do: {:list, [hint], %{closure: %{}}}
   defp converted_hint(_, _, _), do: nil
 
   # §10.3.2.9.4 conversions belong to invocations, never to the contravariant
@@ -464,7 +458,7 @@ defmodule Boxic.FEEL.Types do
       conforms?(list, target, c) ->
         list
 
-      match?({:list, [_]}, hint) and not match?({:list, _}, target) ->
+      match?({:list, [_], _}, hint) and not match?({:list, _}, target) ->
         converted_type(t, target, nil, c)
 
       true ->
@@ -487,7 +481,7 @@ defmodule Boxic.FEEL.Types do
 
       :error ->
         case Map.get(bindings.closure, key) do
-          [v] -> {:list, [{:literal, v}]}
+          items when is_list(items) -> {:list, Enum.map(items, &{:literal, &1}), bindings}
           v when is_boolean(v) or is_binary(v) -> {:literal, v}
           _ -> nil
         end
@@ -520,7 +514,7 @@ defmodule Boxic.FEEL.Types do
   end
 
   defp known({:literal, _} = expr, _), do: expr
-  defp known({:list, _} = expr, _), do: expr
+  defp known({:list, items}, scope), do: {:list, items, scope}
   defp known(_, _), do: nil
 
   # Bound string growth when a context repeatedly doubles prior entries.
@@ -579,6 +573,110 @@ defmodule Boxic.FEEL.Types do
   defp boundary_type(:feel), do: "Any"
   defp boundary_type(_), do: :invalid
 
+  defp infer_fields(entries, bindings) do
+    {fields, scope} =
+      Enum.map_reduce(entries, bindings, fn {key, expr}, scope ->
+        type = infer(expr, scope)
+        {{key, type}, Map.put(scope, key, {:argument, type, known(expr, scope)})}
+      end)
+
+    {{:context, Map.new(fields)}, scope}
+  end
+
+  # Table 82. A homogeneous list type loses field names and overwrite order.
+  # Inspect the separate entries in their original lexical scope when available.
+  defp infer_builtin("context", [{:call, callee, args}] = ordered, bindings) do
+    with {:builtin, "get_entries"} <- callable(callee, bindings),
+         {:ok, [source]} <- Builtins.normalize_args("get_entries", args),
+         {:context, _} = context <- infer(source, bindings) do
+      context
+    else
+      _ -> generic_builtin("context", ordered, bindings)
+    end
+  end
+
+  defp infer_builtin("context", [{:context, _} = entry], bindings),
+    do: combine_contexts("context", [entry], bindings)
+
+  defp infer_builtin(name, [arg], bindings) when name in ["context", "context_merge"] do
+    case known(arg, bindings) do
+      {:list, items, scope} -> combine_contexts(name, items, scope)
+      _ -> generic_builtin(name, [arg], bindings)
+    end
+  end
+
+  defp infer_builtin(name, args, bindings), do: generic_builtin(name, args, bindings)
+
+  defp generic_builtin(name, args, bindings) do
+    actual = Enum.map(args, &infer(&1, bindings))
+    builtin_result(name, Enum.map(args, &known(&1, bindings)), actual, bindings.closure)
+  end
+
+  defp combine_contexts(name, items, bindings) do
+    Enum.reduce_while(items, {:context, %{}}, fn item, {:context, fields} ->
+      case context_item(item, bindings) do
+        {{:context, entries}, _} when name == "context_merge" ->
+          {:cont, {:context, Map.merge(fields, entries)}}
+
+        {{:context, %{"key" => "string", "value" => type}}, hint} ->
+          case hint do
+            {:literal, key} when is_binary(key) and not is_map_key(fields, key) ->
+              {:cont, {:context, Map.put(fields, key, type)}}
+
+            {:literal, _} ->
+              {:halt, :unknown}
+
+            _ ->
+              {:cont, {:context, fields}}
+          end
+
+        _ ->
+          {:halt, :unknown}
+      end
+    end)
+  end
+
+  defp context_item({:context, entries}, bindings) do
+    {type, scope} = infer_fields(entries, bindings)
+    {type, known({:identifier, "key"}, scope)}
+  end
+
+  defp context_item({:literal, %{"key" => key} = entry}, _),
+    do: {value_type(entry), {:literal, key}}
+
+  defp context_item(expr, bindings), do: {infer(expr, bindings), nil}
+
+  defp put_path({:context, fields}, [key], type) when is_binary(key) and key != "",
+    do: {:context, Map.put(fields, key, type)}
+
+  defp put_path({:context, fields}, [key | rest], type) when is_binary(key) and key != "" do
+    case put_path(Map.get(fields, key), rest, type) do
+      {:context, _} = nested -> {:context, Map.put(fields, key, nested)}
+      _ -> :unknown
+    end
+  end
+
+  defp put_path(_, _, _), do: :unknown
+
+  defp builtin_result("context_put", [_, {:list, keys, scope}, _], [context, _, type], _) do
+    path =
+      for key <- keys do
+        case known(key, scope) do
+          {:literal, name} -> name
+          _ -> nil
+        end
+      end
+
+    put_path(context, path, type)
+  end
+
+  defp builtin_result("context_merge", _, [{:context, _} = context], _), do: context
+
+  defp builtin_result("get_entries", _, [{:context, fields}], _) do
+    value = BuiltinTypes.common(Map.values(fields))
+    {:list, {:context, %{"key" => "string", "value" => value}}}
+  end
+
   defp builtin_result("range", [{:literal, text}], _, _) when is_binary(text) do
     case Range.parse_literal(text) do
       {:ok, range} -> value_type(range)
@@ -612,7 +710,7 @@ defmodule Boxic.FEEL.Types do
   defp singleton_result(signatures, hints, actual, context) do
     coerced =
       Enum.zip_with(actual, hints, fn
-        {:list, t}, {:list, [_]} -> t
+        {:list, t}, {:list, [_], _} -> t
         t, _ -> t
       end)
 

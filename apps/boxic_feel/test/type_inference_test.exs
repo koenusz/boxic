@@ -188,4 +188,39 @@ defmodule Boxic.FEEL.TypeInferenceTest do
 
     refute_received :called
   end
+
+  test "context constructors retain ordered fields and nested path replacements" do
+    for {body, type} <- [
+          {~s|context([{label:"x",key:label,value:2}])|, "context<x:number>"},
+          {~s|context({key:"x",value:2})|, "context<x:number>"},
+          {"context merge([{a:1},{b:2}])", "context<a:number,b:number>"},
+          {~s|context merge(contexts:[{a:1,b:2},{a:"updated"}])|, "context<a:string,b:number>"},
+          {~s|context([{key:"a",value:1},{key:"b",value:true,extra:3}])|,
+           "context<a:number,b:boolean>"},
+          {~s|context put({n:1,a:{x:1,y:true}},["a","x"],"v")|,
+           "context<n:number,a:context<x:string,y:boolean>>"},
+          {~s|context put(value:true,keys:["nested","key"],context:{nested:{n:2}})|,
+           "context<nested:context<n:number,key:boolean>>"},
+          {"context(get entries({x:1,y:true}))", "context<x:number,y:boolean>"},
+          {"get entries({a:1,b:2})", "list<context<key:string,value:number>>"},
+          {"context merge(captured)", "context<a:string,b:number>"},
+          {~s|(function(xs) context(xs))([{key:"one",value:1}])|, "context<one:number>"}
+        ] do
+      expr = "(function() #{body}) instance of function<> -> #{type}"
+
+      assert {:ok, true} =
+               FEEL.evaluate(expr, %{"captured" => [%{"a" => "abc"}, %{"b" => Decimal.new(2)}]}),
+             expr
+    end
+
+    for body <- [
+          ~s|context merge([{a:1},{a:"text"}])|,
+          ~s|context([{key:"a",value:1},{key:"a",value:2}])|,
+          ~s|context put({a:1},["a","b"],2)|,
+          ~s|context put({a:1},[],2)|
+        ] do
+      expr = "(function() #{body}) instance of function<> -> context<a:number>"
+      assert {:ok, false} = FEEL.evaluate(expr), expr
+    end
+  end
 end
