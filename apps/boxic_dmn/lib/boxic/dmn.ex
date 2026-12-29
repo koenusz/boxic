@@ -143,6 +143,12 @@ defmodule Boxic.DMN do
   @doc """
   Evaluates a named decision with evaluator options.
 
+  Use `:error_mode` to select `:lenient` (default, continue with null) or `:strict`
+  (stop on the first semantic error and return null). Supply `:on_diagnostic`
+  with a unary function to receive redacted error and warning events in execution
+  order. The default handler logs them. The mode applies across dependencies.
+  Model validation, syntax, input binding and host errors can still return error tuples.
+
       Boxic.DMN.evaluate(model, "Price", inputs,
         external_functions: MyApp.DecisionFunctions
       )
@@ -162,6 +168,9 @@ defmodule Boxic.DMN do
   @spec evaluate_bkm(Model.t(), String.t(), map() | list()) ::
           {:ok, term()} | {:error, evaluation_error()}
   defdelegate evaluate_bkm(model, bkm_name, arguments), to: Evaluator
+
+  @doc "Invokes a BKM with error mode and diagnostic options."
+  defdelegate evaluate_bkm(model, bkm_name, arguments, opts), to: Evaluator
 
   @doc """
   Evaluates a named decision service.

@@ -17,7 +17,7 @@ defmodule Boxic.DMN.Evaluator do
   alias Boxic.DMN.Model.Variable
   alias Boxic.DMN.{FEEL, Imports, Validator}
   alias Boxic.DMN.DecisionTable, as: DecisionTableEvaluator
-  alias Boxic.FEEL.ExternalFunctions
+  alias Boxic.FEEL.{Diagnostics, ExternalFunctions}
 
   @singleton_unwrap_types [
     "string",
@@ -43,8 +43,10 @@ defmodule Boxic.DMN.Evaluator do
   @spec evaluate(Model.t(), String.t(), map()) :: {:ok, term()} | {:error, evaluation_error()}
   def evaluate(model, decision_name, context \\ %{})
 
-  def evaluate(%Model{} = model, decision_name, context)
-      when is_binary(decision_name) and is_map(context) do
+  def evaluate(model, decision_name, context), do: evaluate(model, decision_name, context, [])
+
+  defp run_decision(%Model{} = model, decision_name, context)
+       when is_binary(decision_name) and is_map(context) do
     with :ok <- Validator.validate(model, for: :evaluation),
          {:ok, context} <- coerce_input_context(model, model_context(model, context)),
          {:ok, id, decision} <- find_decision(model, decision_name),
@@ -54,15 +56,12 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  def evaluate(model, decision_name, context),
-    do: {:error, invalid_evaluation_argument(model, decision_name, context)}
-
   @spec evaluate(Model.t(), String.t(), map(), keyword()) ::
           {:ok, term()} | {:error, evaluation_error()}
   def evaluate(%Model{} = model, decision_name, context, opts)
       when is_binary(decision_name) and is_map(context) do
     with {:ok, context} <- attach_external_functions(context, opts) do
-      evaluate(model, decision_name, context)
+      Diagnostics.run(opts, fn -> run_decision(model, decision_name, context) end)
     end
   end
 
@@ -79,16 +78,20 @@ defmodule Boxic.DMN.Evaluator do
 
   @spec evaluate_bkm(Model.t(), String.t(), map() | list()) ::
           {:ok, term()} | {:error, evaluation_error()}
-  def evaluate_bkm(%Model{} = model, bkm_name, arguments) when is_binary(bkm_name) do
+  def evaluate_bkm(model, name, args), do: evaluate_bkm(model, name, args, [])
+
+  def evaluate_bkm(%Model{} = model, bkm_name, arguments, opts) when is_binary(bkm_name) do
     with {:ok, args} <- invocation_arguments(arguments),
          :ok <- Validator.validate(model, for: :evaluation),
          {:ok, bkm} <- find_bkm(model, bkm_name) do
-      invoke_bkm_from_feel(model, bkm, model_context(model, %{}), args)
+      Diagnostics.run(opts, fn ->
+        invoke_bkm_from_feel(model, bkm, model_context(model, %{}), args)
+      end)
     end
   end
 
-  def evaluate_bkm(%Model{}, name, _arguments), do: {:error, {:invalid_bkm_name, name}}
-  def evaluate_bkm(model, _name, _arguments), do: {:error, {:invalid_model, model}}
+  def evaluate_bkm(%Model{}, name, _arguments, _opts), do: {:error, {:invalid_bkm_name, name}}
+  def evaluate_bkm(model, _name, _arguments, _opts), do: {:error, {:invalid_model, model}}
 
   @spec evaluate_service(Model.t(), String.t(), map() | list()) ::
           {:ok, term()} | {:error, evaluation_error()}
@@ -101,7 +104,7 @@ defmodule Boxic.DMN.Evaluator do
          :ok <- Validator.validate(model, for: :evaluation),
          {:ok, context} <- attach_external_functions(model_context(model, %{}), opts),
          {:ok, service} <- find_service(model, name) do
-      invoke_decision_service(model, service, context, args)
+      Diagnostics.run(opts, fn -> invoke_decision_service(model, service, context, args) end)
     end
   end
 
@@ -483,7 +486,11 @@ defmodule Boxic.DMN.Evaluator do
   # The language of the definitions selects the FEEL dialect for the whole model; a literal
   # expression can override it with its own `expressionLanguage`.
   defp model_context(%Model{definitions: %{expression_language: language}}, context),
-    do: Boxic.FEEL.put_dialect(context, Boxic.FEEL.dialect_for_language(language))
+    do:
+      Boxic.FEEL.put_dialect(
+        Map.put(context, Diagnostics, :model),
+        Boxic.FEEL.dialect_for_language(language)
+      )
 
   defp with_expression_language(context, nil), do: context
 
@@ -755,8 +762,12 @@ defmodule Boxic.DMN.Evaluator do
   # other failures, such as a missing context component, are still reported.
   defp coerce_result(value, type, model) do
     case coerce_type(value, type, model) do
-      {:error, {:type_error, _type}} -> {:ok, nil}
-      result -> result
+      {:error, {:type_error, _type}} ->
+        Diagnostics.report(:type_error, :result_binding)
+        {:ok, nil}
+
+      result ->
+        result
     end
   end
 

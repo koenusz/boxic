@@ -1,8 +1,6 @@
 defmodule Boxic.FEELDMN16Test do
   use ExUnit.Case, async: true
 
-  alias Boxic.FEEL.Error
-
   defp eval!(expression, context \\ %{}) do
     assert {:ok, value} = Boxic.FEEL.evaluate(expression, context)
     value
@@ -62,7 +60,7 @@ defmodule Boxic.FEELDMN16Test do
     end
 
     test "still rejects fractional time zone offsets" do
-      assert {:error, %Error{}} =
+      assert {:ok, nil} =
                Boxic.FEEL.evaluate(~S|time(10, 30, 0, duration("PT1.5S"))|)
     end
   end
@@ -133,10 +131,10 @@ defmodule Boxic.FEELDMN16Test do
     end
 
     test "rejects a time that already has a zone or an unknown zone" do
-      assert {:error, %Error{}} =
+      assert {:ok, nil} =
                Boxic.FEEL.evaluate(~S|date and time(date("2024-12-24"), time("23:59:00Z"), "Z")|)
 
-      assert {:error, %Error{}} =
+      assert {:ok, nil} =
                Boxic.FEEL.evaluate(
                  ~S|date and time(date("2024-12-24"), time("23:59:00"), "Not/AZone")|
                )

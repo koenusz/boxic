@@ -37,11 +37,7 @@ defmodule Boxic.FEEL.AST do
         {:error, "invalid context entry: #{inspect(entry)}"}
 
       true ->
-        names = Enum.map(entries, &elem(&1, 0))
-
-        if length(names) == length(Enum.uniq(names)),
-          do: validate_children(Enum.map(entries, &elem(&1, 1))),
-          else: {:error, "context keys must be unique"}
+        validate_children(Enum.map(entries, &elem(&1, 1)))
     end
   end
 

@@ -3,6 +3,7 @@ defmodule Boxic.FEEL.Evaluator do
   alias Boxic.FEEL.{
     BFEEL,
     Builtins,
+    Diagnostics,
     Duration,
     Error,
     ExternalFunctions,
@@ -78,7 +79,14 @@ defmodule Boxic.FEEL.Evaluator do
   end
 
   def eval({:context, entries}, context) do
-    eval_context_entries(entries, context, %{})
+    names = Enum.map(entries, &elem(&1, 0))
+
+    if length(names) == length(Enum.uniq(names)) do
+      eval_context_entries(entries, context, %{})
+    else
+      Diagnostics.report(:duplicate_key, :context)
+      {:ok, nil}
+    end
   end
 
   def eval({:path, expr, key}, context) do
@@ -138,10 +146,20 @@ defmodule Boxic.FEEL.Evaluator do
   def eval({:if, condition_ast, then_ast, else_ast}, context) do
     with {:ok, condition} <- eval(condition_ast, context) do
       case condition do
-        true -> eval(then_ast, context)
-        false -> eval(else_ast, context)
-        nil -> eval(else_ast, context)
-        _ -> {:error, error(:type_error, "if condition must be boolean")}
+        true ->
+          eval(then_ast, context)
+
+        false ->
+          eval(else_ast, context)
+
+        nil ->
+          eval(else_ast, context)
+
+        _ ->
+          Diagnostics.recover(
+            {:error, error(:type_error, "if condition must be boolean")},
+            :condition
+          )
       end
     end
   end
@@ -244,6 +262,8 @@ defmodule Boxic.FEEL.Evaluator do
 
       case {callee, BFEEL.enabled?(context)} do
         {{:builtin, name}, true} -> BFEEL.builtin(name, arg_values, call)
+        {{:builtin, _}, _} -> Diagnostics.recover(call.(arg_values), :builtin)
+        {%Function{}, _} -> Diagnostics.recover(call.(arg_values), :function)
         _ -> call.(arg_values)
       end
     end
@@ -275,9 +295,15 @@ defmodule Boxic.FEEL.Evaluator do
 
   # Operators are evaluated by FEEL unless the context selects the B-FEEL dialect.
   defp binary_operation(context, op, left, right) do
-    if BFEEL.enabled?(context),
+    bfeel = BFEEL.enabled?(context)
+
+    if op == :div and match?(%Decimal{coef: 0}, right) and not is_nil(left) do
+      Diagnostics.report(:division_by_zero, :div, if(bfeel, do: :warning, else: :error))
+    end
+
+    if bfeel,
       do: BFEEL.binary(op, left, right, &eval_binary/3),
-      else: eval_binary(op, left, right)
+      else: Diagnostics.recover(eval_binary(op, left, right), op)
   end
 
   defp property_value(%Date{} = value, "year"), do: decimal_new(value.year)

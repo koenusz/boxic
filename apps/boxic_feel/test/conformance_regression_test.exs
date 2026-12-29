@@ -21,8 +21,8 @@ defmodule Boxic.FEEL.ConformanceRegressionTest do
 
     assert {:ok, nil} = FEEL.evaluate("sum(list: [])")
     assert {:ok, %Decimal{coef: 0}} = FEEL.evaluate("sum(list: [])", %{}, dialect: :b_feel)
-    assert {:error, %FEEL.Error{code: :arity_error}} = FEEL.evaluate("sum(other: [1])")
-    assert {:error, %FEEL.Error{code: :arity_error}} = FEEL.evaluate("sum(list: [1],list: [2])")
+    assert {:ok, nil} = FEEL.evaluate("sum(other: [1])")
+    assert {:ok, nil} = FEEL.evaluate("sum(list: [1],list: [2])")
   end
 
   test "Table 64 omitted named parameters bind null and shadow the closure" do
@@ -32,7 +32,7 @@ defmodule Boxic.FEEL.ConformanceRegressionTest do
     end
 
     for args <- ["4", "w: 4", "x: 4,x: 5"] do
-      assert {:error, %FEEL.Error{code: :arity_error}} =
+      assert {:ok, nil} =
                FEEL.evaluate("(function(x,y) x)(#{args})")
     end
   end

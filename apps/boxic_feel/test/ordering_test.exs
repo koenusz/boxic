@@ -86,8 +86,8 @@ defmodule Boxic.FEEL.OrderingTest do
       assert eval(~S|@"PT1H" between @"PT0H" and @"P1Y"|) == "null"
     end
 
-    test "a value of another kind is an error in a comparison, and null for a null" do
-      assert eval(~S|1 < "a"|) == "error:type_error"
+    test "incompatible operands and missing data yield null" do
+      assert eval(~S|1 < "a"|) == "null"
       assert eval(~S|1 < null|) == "null"
       assert eval(~S|null >= "a"|) == "null"
     end
@@ -118,8 +118,8 @@ defmodule Boxic.FEEL.OrderingTest do
       assert eval(~S|time("10:00:00+02:00") > time("09:30:00Z")|) == "false"
     end
 
-    test "the operators compare operands of different kinds as before" do
-      assert eval(~S|1 < "a"|) == "error:type_error"
+    test "incomparable operands return null" do
+      assert eval(~S|1 < "a"|) == "null"
       assert eval(~S|1 < null|) == "null"
     end
   end

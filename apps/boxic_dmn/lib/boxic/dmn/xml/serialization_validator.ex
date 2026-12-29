@@ -31,7 +31,7 @@ defmodule Boxic.DMN.XML.SerializationValidator do
             import_errors(model) ++
             identifier_errors(model) ++
             identity_errors(model) ++
-            unsupported_expression_errors(model)
+            expression_errors_for_model(model, output_profile(model, opts))
 
         case errors do
           [] -> :ok
@@ -354,16 +354,16 @@ defmodule Boxic.DMN.XML.SerializationValidator do
     end)
   end
 
-  defp unsupported_expression_errors(model) do
+  defp expression_errors_for_model(model, profile) do
     Enum.flat_map(model.decisions, fn {id, decision} ->
-      expression_errors(decision.expression, [:decisions, id, :expression])
+      expression_errors(decision.expression, [:decisions, id, :expression], profile)
     end) ++
       Enum.flat_map(model.bkms, fn {id, bkm} ->
-        expression_errors(bkm.expression, [:bkms, id, :expression])
+        expression_errors(bkm.expression, [:bkms, id, :expression], profile)
       end)
   end
 
-  defp expression_errors({:unsupported, name}, path) do
+  defp expression_errors({:unsupported, name}, path, _profile) do
     [
       error(
         :unsupported_expression,
@@ -374,61 +374,85 @@ defmodule Boxic.DMN.XML.SerializationValidator do
     ]
   end
 
-  defp expression_errors(%ContextExpression{entries: entries}, path) do
+  defp expression_errors(%ContextExpression{entries: entries}, path, profile) do
     entries
     |> Enum.with_index()
     |> Enum.flat_map(fn {entry, index} ->
-      expression_errors(entry.expression, path ++ [:entries, index, :expression])
+      expression_errors(entry.expression, path ++ [:entries, index, :expression], profile)
     end)
   end
 
-  defp expression_errors(%Invocation{} = invocation, path) do
-    expression_errors(invocation.function, path ++ [:function]) ++
+  defp expression_errors(%Invocation{} = invocation, path, profile) do
+    expression_errors(invocation.function, path ++ [:function], profile) ++
       (invocation.bindings
        |> Enum.with_index()
        |> Enum.flat_map(fn {binding, index} ->
-         expression_errors(binding.expression, path ++ [:bindings, index, :expression])
+         expression_errors(binding.expression, path ++ [:bindings, index, :expression], profile)
        end))
   end
 
-  defp expression_errors(%FunctionDefinition{body: body}, path),
-    do: expression_errors(body, path ++ [:body])
+  defp expression_errors(%FunctionDefinition{body: body}, path, profile),
+    do: expression_errors(body, path ++ [:body], profile)
 
-  defp expression_errors(%Relation{rows: rows}, path) do
+  defp expression_errors(%Relation{rows: rows}, path, profile) do
     rows
     |> Enum.with_index()
     |> Enum.flat_map(fn {row, row_index} ->
       row
       |> Enum.with_index()
       |> Enum.flat_map(fn {expression, column_index} ->
-        expression_errors(expression, path ++ [:rows, row_index, column_index])
+        expression_errors(expression, path ++ [:rows, row_index, column_index], profile)
       end)
     end)
   end
 
-  defp expression_errors(%ListExpression{items: items}, path) do
+  defp expression_errors(%ListExpression{items: items}, path, profile) do
     items
     |> Enum.with_index()
-    |> Enum.flat_map(fn {item, index} -> expression_errors(item, path ++ [:items, index]) end)
+    |> Enum.flat_map(fn {item, index} ->
+      expression_errors(item, path ++ [:items, index], profile)
+    end)
   end
 
-  defp expression_errors(%ConditionalExpression{} = expression, path) do
-    expression_errors(expression.condition, path ++ [:condition]) ++
-      expression_errors(expression.then_branch, path ++ [:then_branch]) ++
-      expression_errors(expression.else_branch, path ++ [:else_branch])
+  defp expression_errors(%ConditionalExpression{} = expression, path, profile) do
+    expression_errors(expression.condition, path ++ [:condition], profile) ++
+      expression_errors(expression.then_branch, path ++ [:then_branch], profile) ++
+      expression_errors(expression.else_branch, path ++ [:else_branch], profile)
   end
 
-  defp expression_errors(%FilterExpression{} = expression, path) do
-    expression_errors(expression.source, path ++ [:source]) ++
-      expression_errors(expression.match, path ++ [:match])
+  defp expression_errors(%FilterExpression{} = expression, path, profile) do
+    expression_errors(expression.source, path ++ [:source], profile) ++
+      expression_errors(expression.match, path ++ [:match], profile)
   end
 
-  defp expression_errors(%IteratorExpression{} = expression, path) do
-    expression_errors(expression.source, path ++ [:source]) ++
-      expression_errors(expression.body, path ++ [:body])
+  defp expression_errors(%IteratorExpression{} = expression, path, profile) do
+    expression_errors(expression.source, path ++ [:source], profile) ++
+      expression_errors(expression.body, path ++ [:body], profile)
   end
 
-  defp expression_errors(_expression, _path), do: []
+  defp expression_errors(%Model.DecisionTable{outputs: [output]}, path, :dmn_1_6) do
+    for field <- [:name, :type_ref], not is_nil(Map.fetch!(output, field)) do
+      error(
+        :invalid_output_clause,
+        path ++ [:outputs, 0, field],
+        "DMN 1.6 Table 34 forbids name and typeRef on a single output.",
+        %{field: field}
+      )
+    end
+  end
+
+  defp expression_errors(%Model.DecisionTable{outputs: outputs}, path, :dmn_1_6) do
+    for {output, index} <- Enum.with_index(outputs), output.name in [nil, ""] do
+      error(
+        :invalid_output_clause,
+        path ++ [:outputs, index, :name],
+        "DMN 1.6 Table 34 requires names on multiple outputs.",
+        %{}
+      )
+    end
+  end
+
+  defp expression_errors(_expression, _path, _profile), do: []
 
   defp error(code, path, message, details),
     do: %SerializationError{

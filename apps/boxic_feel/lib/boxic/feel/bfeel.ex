@@ -7,7 +7,7 @@ defmodule Boxic.FEEL.BFEEL do
   # The dialect is carried in the evaluation context under a reserved key, so it follows
   # lexical closures and nested evaluation without changing any evaluator signature.
 
-  alias Boxic.FEEL.{Builtins, Duration, Error, Range}
+  alias Boxic.FEEL.{Builtins, Diagnostics, Duration, Error, Range}
   alias Boxic.FEEL.DateTime, as: FeelDateTime
   alias Boxic.FEEL.Time, as: FeelTime
 
@@ -83,7 +83,12 @@ defmodule Boxic.FEEL.BFEEL do
         {:ok, convert(op, left, right, feel)}
 
       {:error, %Error{} = error} ->
-        if semantic?(error), do: {:ok, convert(op, left, right, feel)}, else: {:error, error}
+        if semantic?(error) do
+          Diagnostics.report(error.code, op, :warning)
+          {:ok, convert(op, left, right, feel)}
+        else
+          {:error, error}
+        end
     end
   end
 
@@ -119,7 +124,12 @@ defmodule Boxic.FEEL.BFEEL do
   defp normalize({:ok, _value} = result, _type), do: result
 
   defp normalize({:error, %Error{} = error}, type) do
-    if semantic?(error), do: {:ok, default(type)}, else: {:error, error}
+    if semantic?(error) do
+      Diagnostics.report(error.code, :builtin, :warning)
+      {:ok, default(type)}
+    else
+      {:error, error}
+    end
   end
 
   defp numeric_only(name, [{:named_arg, "list", list}])
@@ -285,6 +295,11 @@ defmodule Boxic.FEEL.BFEEL do
   defp semantic?(%Error{code: code}), do: code in [:type_error, :evaluation_error, :arity_error]
 
   defp recover(%Error{} = error, default) do
-    if semantic?(error), do: {:ok, default}, else: {:error, error}
+    if semantic?(error) do
+      Diagnostics.report(error.code, :boolean, :warning)
+      {:ok, default}
+    else
+      {:error, error}
+    end
   end
 end

@@ -6,7 +6,16 @@ defmodule Boxic.FEEL do
   an already parsed syntax tree through `evaluate_ast/2`.
   """
 
-  alias Boxic.FEEL.{AST, BFEEL, Error, Evaluator, ExternalFunctions, Parser, Tokenizer}
+  alias Boxic.FEEL.{
+    AST,
+    BFEEL,
+    Diagnostics,
+    Error,
+    Evaluator,
+    ExternalFunctions,
+    Parser,
+    Tokenizer
+  }
 
   @type ast ::
           {:literal, term()}
@@ -45,6 +54,7 @@ defmodule Boxic.FEEL do
 
   @type option ::
           {:dialect, dialect()}
+          | Diagnostics.option()
           | {:external_functions, module() | ExternalFunctions.t()}
           | {:external_function_precedence, :builtins | :registered}
 
@@ -86,6 +96,10 @@ defmodule Boxic.FEEL do
 
   ## Options
 
+    * `:error_mode` - `:lenient` (default) reports semantic errors and continues with null.
+      `:strict` stops at the first semantic error and returns null for the evaluation.
+    * `:on_diagnostic` - unary function receiving a redacted event for each reported
+      error or B-FEEL warning. Defaults to Logger. Syntax and host errors retain error tuples.
     * `:dialect` - `:feel` (the default) or `:b_feel`. See `t:dialect/0`.
 
           iex> Boxic.FEEL.evaluate(~S|"a" = 1|, %{}, dialect: :b_feel)
@@ -106,7 +120,10 @@ defmodule Boxic.FEEL do
   def evaluate_ast(ast, context, opts \\ []) when is_map(context) and is_list(opts) do
     with :ok <- AST.validate(ast),
          {:ok, context} <- evaluator_context(context, opts),
-         do: Evaluator.eval(ast, with_dialect(context, opts))
+         do:
+           Diagnostics.expression(context, opts, fn ->
+             Evaluator.eval(ast, with_dialect(context, opts))
+           end)
   end
 
   @doc """
@@ -125,7 +142,10 @@ defmodule Boxic.FEEL do
       when is_binary(test_expression) and is_map(context) and is_list(opts) do
     if String.valid?(test_expression) do
       with {:ok, context} <- evaluator_context(context, opts),
-           do: Evaluator.evaluate_unary_test(test_expression, value, with_dialect(context, opts))
+           do:
+             Diagnostics.expression(context, opts, fn ->
+               Evaluator.evaluate_unary_test(test_expression, value, with_dialect(context, opts))
+             end)
     else
       {:error, %Error{code: :invalid_syntax, message: "expression is not valid UTF-8"}}
     end

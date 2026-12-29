@@ -6,6 +6,12 @@ See the [assessment and evidence](compatibility/audit-1.6/README.md).
 The register records the assessment of the selected obligations. The optional
 [second review](https://github.com/koenusz/boxic/issues/3) can proceed separately.
 
+## Goal
+
+Demonstrate DMN 1.6 Level 3 conformance under §§2.1–2.2, including clauses
+6–8 and 10. Keep mandatory gaps and unresolved scope visible until backed
+by evidence. Track B-FEEL and interchange separately. Preserve the 1.5 pin.
+
 ## Remediation in progress
 
 The first changes cover R23, R37–39, R45–46 and R55. Regression tests

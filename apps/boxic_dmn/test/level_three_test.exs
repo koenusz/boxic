@@ -21,6 +21,48 @@ defmodule Boxic.DMN.LevelThreeTest do
   defp requires(id),
     do: ~s|<informationRequirement><requiredDecision href="#{id}"/></informationRequirement>|
 
+  test "1.6 output validation rejects illegal attributes without silently dropping them" do
+    path = Path.join(__DIR__, "fixtures/interchange/decision_table.dmn")
+
+    xml =
+      File.read!(path)
+      |> String.replace(
+        ~s|id="classification_output"|,
+        ~s|id="classification_output" name="result" typeRef="string"|
+      )
+
+    for version <- ["20230324", "20240513"] do
+      assert {:ok, m} = DMN.load_xml(String.replace(xml, "20230324", version))
+      assert {:error, errors} = DMN.encode_xml(m, target_version: "1.6")
+
+      assert Enum.map(errors, &{&1.code, List.last(&1.path)}) == [
+               {:invalid_output_clause, :name},
+               {:invalid_output_clause, :type_ref}
+             ]
+    end
+  end
+
+  test "a dependency failure propagates through the evaluation and strict stops before the next error" do
+    a =
+      doc(
+        "urn:a",
+        decision("Child", "1 / 0") <>
+          decision("Parent", "[Child, date(&quot;bad&quot;), 3]", requires("#Child"))
+      )
+
+    assert {:ok, m} = DMN.load_xml(a)
+    report = fn event -> send(self(), {:report, event.code}) end
+
+    assert {:ok, [nil, nil, %Decimal{coef: 3}]} =
+             DMN.evaluate(m, "Parent", %{}, on_diagnostic: report)
+
+    assert_received {:report, :division_by_zero}
+    assert_received {:report, :evaluation_error}
+    assert {:ok, nil} = DMN.evaluate(m, "Parent", %{}, error_mode: :strict, on_diagnostic: report)
+    assert_received {:report, :division_by_zero}
+    refute_received {:report, _}
+  end
+
   test "typeConstraint checks the whole collection and allowedValues checks each element" do
     for {collection, rule, values, expected} <- [
           {false, "<typeConstraint><text>&gt;0</text></typeConstraint>", "-1", nil},

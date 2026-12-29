@@ -47,7 +47,19 @@ defmodule Boxic.DMN.TCK.Runner do
   end
 
   defp execute(%Case{} = test_case, model) do
-    case run_case(test_case, model) do
+    key = make_ref()
+    report = fn event -> Process.put(key, [event | Process.get(key, [])]) end
+
+    try do
+      result = case_result(test_case, model, on_diagnostic: report)
+      Map.put(result, :diagnostics, Enum.reverse(Process.get(key, [])))
+    after
+      Process.delete(key)
+    end
+  end
+
+  defp case_result(test_case, model, opts) do
+    case run_case(test_case, model, opts) do
       {:passed, actual} ->
         %{case: test_case, status: :passed, actual: actual, error: nil}
 
@@ -68,13 +80,16 @@ defmodule Boxic.DMN.TCK.Runner do
     end
   end
 
-  defp run_case(%Case{load_error: {:missing, reason}}, _model), do: {:missing, reason}
-  defp run_case(%Case{load_error: reason}, _model) when not is_nil(reason), do: {:error, reason}
-  defp run_case(_test_case, {:missing, reason}), do: {:missing, reason}
-  defp run_case(_test_case, {:exception, exception}), do: {:error, exception}
+  defp run_case(%Case{load_error: {:missing, reason}}, _model, _opts), do: {:missing, reason}
 
-  defp run_case(test_case, model) do
-    case evaluate(test_case, model) do
+  defp run_case(%Case{load_error: reason}, _model, _opts) when not is_nil(reason),
+    do: {:error, reason}
+
+  defp run_case(_test_case, {:missing, reason}, _opts), do: {:missing, reason}
+  defp run_case(_test_case, {:exception, exception}, _opts), do: {:error, exception}
+
+  defp run_case(test_case, model, opts) do
+    case evaluate(test_case, model, opts) do
       {:ok, actual} ->
         if Comparator.semantic_equal?(actual, test_case.expected),
           do: {:passed, actual},
@@ -93,7 +108,7 @@ defmodule Boxic.DMN.TCK.Runner do
     exception -> {:error, exception}
   end
 
-  defp evaluate(test_case, model_result) do
+  defp evaluate(test_case, model_result, opts) do
     with {:ok, model} <- model_result do
       inputs =
         Enum.reduce(test_case.inputs, %{}, fn
@@ -114,7 +129,8 @@ defmodule Boxic.DMN.TCK.Runner do
           case Boxic.DMN.evaluate_service(
                  model,
                  test_case.metadata[:invocable_name],
-                 inputs
+                 inputs,
+                 opts
                ) do
             {:ok, value} when is_map(value) ->
               {:ok, Map.get(value, test_case.decision_name, value)}
@@ -124,7 +140,7 @@ defmodule Boxic.DMN.TCK.Runner do
           end
 
         "bkm" ->
-          Boxic.DMN.evaluate_bkm(model, test_case.metadata[:invocable_name], inputs)
+          Boxic.DMN.evaluate_bkm(model, test_case.metadata[:invocable_name], inputs, opts)
 
         _decision ->
           name =
@@ -136,7 +152,7 @@ defmodule Boxic.DMN.TCK.Runner do
                 Boxic.DMN.Imports.name(model, namespace <> "#", test_case.decision_name)
             end
 
-          Boxic.DMN.evaluate(model, name, inputs)
+          Boxic.DMN.evaluate(model, name, inputs, opts)
       end
     end
   end

@@ -27,7 +27,7 @@ defmodule Boxic.FEELTest do
     assert {:ok, Decimal.new("3")} == Boxic.FEEL.evaluate("if false then missing + 1 else 3")
     assert {:ok, "else"} == Boxic.FEEL.evaluate("if null then \"then\" else \"else\"")
 
-    assert {:error, %Boxic.FEEL.Error{code: :type_error}} =
+    assert {:ok, nil} =
              Boxic.FEEL.evaluate("if 1 then true else false")
   end
 
@@ -422,7 +422,7 @@ defmodule Boxic.FEELTest do
     assert {:ok, %Duration{kind: :year_month, months: 6}} =
              Boxic.FEEL.evaluate(~S|duration("P1Y") / 2|)
 
-    assert {:error, %{code: :type_error}} =
+    assert {:ok, nil} =
              Boxic.FEEL.evaluate(~S|duration("P1Y") + duration("P1D")|)
 
     assert {:ok, ~D[2021-01-01]} =

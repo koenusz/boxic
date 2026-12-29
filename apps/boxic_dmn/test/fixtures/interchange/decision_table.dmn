@@ -10,7 +10,7 @@
       <input id="age_input">
         <inputExpression typeRef="number"><text>Age</text></inputExpression>
       </input>
-      <output id="classification_output" name="classification" typeRef="string"/>
+      <output id="classification_output"/>
       <rule id="adult_rule">
         <inputEntry><text>&gt;= 18</text></inputEntry>
         <outputEntry><text>"adult"</text></outputEntry>

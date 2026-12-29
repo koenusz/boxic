@@ -218,6 +218,7 @@ defmodule Boxic.DMN.TCK.Reporter do
       expected: encode_value(result.case.expected),
       actual: encode_value(result.actual),
       error: encode_value(result.error),
+      diagnostics: Map.get(result, :diagnostics, []),
       case_file: result.case.metadata[:case_file],
       compliance_level: result.case.metadata[:compliance_level]
     }
