@@ -214,7 +214,7 @@ defmodule Boxic.FEEL.CrashFixesTest do
             {"date and time(\"2020-01-01T10:00:00\") instance of date and time", true},
             {"time(\"10:00:00\") instance of time", true},
             {"duration(\"P1D\") instance of days and time duration and true", true},
-            {"1 instance of Unknown Type Name", false}
+            {"1 instance of Unknown Type Name", nil}
           ] do
         assert {:ok, expected} == evaluate(expression), expression
       end

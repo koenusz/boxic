@@ -7,7 +7,11 @@ defmodule Boxic.DMN.RequirementGraph do
   def errors(model) do
     models = if map_size(model.scopes) == 0, do: [model], else: Map.values(model.scopes)
     graph = Map.new(Enum.flat_map(models, &edges/1))
-    _visited = Enum.reduce(Map.keys(graph), %{}, &visit(&1, graph, &2))
+    check(graph)
+  end
+
+  def check(graph) do
+    _visited = Enum.reduce(Enum.sort(Map.keys(graph)), %{}, &visit(&1, graph, &2))
     []
   catch
     {:cycle, key} -> [{:cyclic_requirement, key}]

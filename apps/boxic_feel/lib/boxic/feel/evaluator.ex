@@ -202,7 +202,7 @@ defmodule Boxic.FEEL.Evaluator do
 
   def eval({:instance_of, value_ast, type}, context) do
     with {:ok, value} <- eval(value_ast, context) do
-      {:ok, instance_of?(value, type, context)}
+      {:ok, Boxic.FEEL.Types.instance?(value, type, context)}
     end
   end
 
@@ -657,16 +657,20 @@ defmodule Boxic.FEEL.Evaluator do
   defp apply_function(%Function{params: params, body: body, closure: closure}, args) do
     with {:ok, args} <- order_function_args(params, args),
          true <- length(params) == length(args) do
-      if Enum.zip(params, args)
-         |> Enum.all?(fn {{_name, type}, value} -> parameter_type?(value, type) end) do
-        call_context =
-          params
-          |> Enum.zip(args)
-          |> Enum.reduce(closure, fn {{name, _type}, value}, acc -> Map.put(acc, name, value) end)
+      Enum.zip(params, args)
+      |> Enum.reduce_while({:ok, closure}, fn {{name, type}, value}, {:ok, scope} ->
+        case Boxic.FEEL.Types.convert(value, type, closure) do
+          {:ok, converted} ->
+            {:cont, {:ok, Map.put(scope, name, converted)}}
 
-        eval(body, call_context)
-      else
-        {:error, error(:type_error, "function argument does not conform to parameter type")}
+          :error ->
+            {:halt,
+             {:error, error(:type_error, "function argument does not conform to parameter type")}}
+        end
+      end)
+      |> case do
+        {:ok, scope} -> eval(body, scope)
+        error -> error
       end
     else
       _ -> {:error, error(:arity_error, "function called with invalid arguments")}
@@ -780,12 +784,6 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp valid_range_endpoint_ast?(_ast), do: false
 
-  defp parameter_type?(_value, nil), do: true
-  defp parameter_type?(%Decimal{}, "number"), do: true
-  defp parameter_type?(value, "string"), do: is_binary(value)
-  defp parameter_type?(value, "boolean"), do: is_boolean(value)
-  defp parameter_type?(_value, _type), do: false
-
   defp sort_with_comparator(values, comparator) do
     values
     |> Enum.reduce_while({:ok, []}, fn value, {:ok, sorted} ->
@@ -877,107 +875,6 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp eval_binary(:and, left, right), do: {:ok, feel_and(left, right)}
   defp eval_binary(:or, left, right), do: {:ok, feel_or(left, right)}
-
-  defp instance_of?(value, "Any", _context), do: not is_nil(value)
-  defp instance_of?(value, "number", _context), do: match?(%Decimal{}, value)
-  defp instance_of?(value, "string", _context), do: is_binary(value)
-  defp instance_of?(value, "boolean", _context), do: is_boolean(value)
-  defp instance_of?(value, "date", _context), do: match?(%Date{}, value)
-
-  defp instance_of?(value, "time", _context),
-    do: match?(%FeelTime{}, value) or match?(%Time{}, value)
-
-  defp instance_of?(value, "date_time", _context),
-    do:
-      match?(%FeelDateTime{}, value) or match?(%DateTime{}, value) or
-        match?(%NaiveDateTime{}, value)
-
-  defp instance_of?(%Duration{kind: :year_month}, "years and months duration", _context),
-    do: true
-
-  defp instance_of?(%Duration{kind: :year_month}, "years_and_months_duration", _context),
-    do: true
-
-  defp instance_of?(%Duration{kind: :day_time}, "days and time duration", _context), do: true
-
-  defp instance_of?(value, "context<>", _context),
-    do: is_map(value) and not is_struct(value)
-
-  defp instance_of?(value, "list<" <> rest, context) when is_list(value) do
-    subtype = String.trim_trailing(rest, ">")
-    Enum.all?(value, &instance_of?(&1, subtype, context))
-  end
-
-  defp instance_of?(value, "context<" <> rest, context)
-       when is_map(value) and not is_struct(value) do
-    rest
-    |> String.trim_trailing(">")
-    |> split_type_fields()
-    |> Enum.all?(fn {key, subtype} ->
-      Map.has_key?(value, key) and
-        (is_nil(Map.get(value, key)) or instance_of?(Map.get(value, key), subtype, context))
-    end)
-  end
-
-  defp instance_of?(%Range{} = range, "range<" <> rest, context) do
-    subtype = String.trim_trailing(rest, ">")
-    instance_of?(range.start, subtype, context) and instance_of?(range.end, subtype, context)
-  end
-
-  defp instance_of?(value, "function<" <> _signature, _context),
-    do: match?(%Function{}, value) or match?({:external_function, _}, value)
-
-  defp instance_of?(value, type, context) do
-    types = Map.get(context, "__feel_types__", %{})
-
-    case Enum.find_value(types, fn {_id, definition} ->
-           Map.get(definition, :name) == type && definition
-         end) do
-      nil -> false
-      definition -> instance_of_definition?(value, definition, context)
-    end
-  end
-
-  defp instance_of_definition?(value, definition, context) do
-    collection? = Map.get(definition, :is_collection) in [true, "true"]
-
-    cond do
-      collection? and is_list(value) ->
-        Enum.all?(value, &instance_of?(&1, Map.get(definition, :type_ref) || "Any", context))
-
-      collection? ->
-        false
-
-      Map.get(definition, :components, []) != [] and is_map(value) and not is_struct(value) ->
-        Enum.all?(Map.get(definition, :components), fn component ->
-          key = Map.get(component, :name)
-
-          Map.has_key?(value, key) and
-            (is_nil(Map.get(value, key)) or
-               instance_of?(Map.get(value, key), Map.get(component, :type_ref), context))
-        end)
-
-      String.contains?(Map.get(definition, :name, ""), "Function") ->
-        match?(%Function{}, value) or match?({:external_function, _}, value)
-
-      is_binary(Map.get(definition, :type_ref)) ->
-        instance_of?(value, Map.get(definition, :type_ref), context)
-
-      true ->
-        false
-    end
-  end
-
-  defp split_type_fields(value) do
-    value
-    |> String.split(~r/,(?![^<]*>)/, trim: true)
-    |> Enum.map(fn field ->
-      case String.split(field, ":", parts: 2) do
-        [key, type] -> {String.trim(key), String.trim(type)}
-        _ -> {"", "Any"}
-      end
-    end)
-  end
 
   defp plus(left, right) do
     case {left, right} do

@@ -106,6 +106,16 @@ defmodule Boxic.DMN.XML.Writer do
     end)
   end
 
+  defp function_item(signature) do
+    element(
+      "functionItem",
+      attrs([{"id", signature.id}, {"outputTypeRef", signature.output_type_ref}]),
+      Enum.map(signature.parameters, fn p ->
+        element("parameters", attrs([{"id", p.id}, {"name", p.name}, {"typeRef", p.type_ref}]))
+      end)
+    )
+  end
+
   defp item_definition(%ItemDefinition{} = item) do
     element(
       "itemDefinition",
@@ -114,7 +124,8 @@ defmodule Boxic.DMN.XML.Writer do
         {"name", item.name},
         {"isCollection", boolean_attribute(item.is_collection)}
       ]),
-      optional_text_value("typeRef", item.type_ref) ++
+      optional(item.function_item, &function_item/1) ++
+        optional_text_value("typeRef", item.type_ref) ++
         optional_text_container("allowedValues", item.allowed_values) ++
         optional_text_container("typeConstraint", item.type_constraint) ++
         Enum.map(item.components, &item_component/1)
@@ -129,7 +140,8 @@ defmodule Boxic.DMN.XML.Writer do
         {"name", item.name},
         {"isCollection", boolean_attribute(item.is_collection)}
       ]),
-      optional_text_value("typeRef", item.type_ref) ++
+      optional(item.function_item, &function_item/1) ++
+        optional_text_value("typeRef", item.type_ref) ++
         optional_text_container("allowedValues", item.allowed_values) ++
         optional_text_container("typeConstraint", item.type_constraint) ++
         Enum.map(item.components, &item_component/1)
@@ -162,8 +174,8 @@ defmodule Boxic.DMN.XML.Writer do
       "businessKnowledgeModel",
       attrs([{"id", bkm.id}, {"name", bkm.name}]),
       optional(bkm.variable, &variable/1) ++
-        Enum.map(bkm.requirements, &requirement/1) ++
-        [element("encapsulatedLogic", [], logic_children)]
+        [element("encapsulatedLogic", [], logic_children)] ++
+        Enum.map(bkm.requirements, &requirement/1)
     )
   end
 

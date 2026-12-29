@@ -102,7 +102,13 @@ defmodule Boxic.FEEL.Parser do
 
   defp parse_param_list_tail(params, rest), do: {:ok, params, rest}
 
-  defp take_parameter_type([:colon, {:identifier, type} | rest]), do: {type, rest}
+  defp take_parameter_type([:colon | tokens] = original) do
+    case take_type(tokens) do
+      {:ok, type, rest} -> {type_tokens_to_string(type), rest}
+      _ -> {nil, original}
+    end
+  end
+
   defp take_parameter_type(rest), do: {nil, rest}
 
   defp parse_or(tokens) do
@@ -292,7 +298,15 @@ defmodule Boxic.FEEL.Parser do
     case Enum.find(@spaced_types, &List.starts_with?(tokens, &1)) do
       nil ->
         {words, rest} = Enum.split_while(tokens, &match?({:identifier, _}, &1))
-        {:ok, words, rest}
+
+        case rest do
+          [:dot, {:identifier, _} | _] ->
+            {suffix, rest} = Enum.split_while(tl(rest), &match?({:identifier, _}, &1))
+            {:ok, words ++ [:dot | suffix], rest}
+
+          _ ->
+            {:ok, words, rest}
+        end
 
       words ->
         {:ok, words, Enum.drop(tokens, length(words))}
@@ -324,7 +338,7 @@ defmodule Boxic.FEEL.Parser do
     do: {:error, error(:invalid_syntax, "unterminated type after instance of")}
 
   defp type_argument_token?({:identifier, _name}), do: true
-  defp type_argument_token?(token), do: token in [:comma, :colon, :and, :function]
+  defp type_argument_token?(token), do: token in [:comma, :colon, :and, :function, :dot]
 
   defp type_tokens_to_string(tokens) do
     tokens
@@ -334,11 +348,13 @@ defmodule Boxic.FEEL.Parser do
       :gt -> ">"
       :comma -> ","
       :colon -> ":"
+      :dot -> "."
       :minus -> "-"
       :and -> "and"
       :function -> "function"
     end)
     |> Enum.join(" ")
+    |> String.replace(~r/\s*\.\s*/, ".")
     |> String.replace(~r/\s*<\s*/, "<")
     |> String.replace(~r/\s*>\s*/, ">")
     |> String.replace(~r/\s*,\s*/, ",")

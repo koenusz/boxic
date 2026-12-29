@@ -1,5 +1,6 @@
 defmodule Boxic.DMN.View.Requirements do
   @moduledoc false
+  import Boxic.DMN.XML.Nodes
   import Boxic.DMN.View.Markup
 
   @nodes ~w(decision inputData businessKnowledgeModel knowledgeSource decisionService textAnnotation group)

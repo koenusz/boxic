@@ -178,6 +178,7 @@ defmodule Boxic.DMN.Validator do
     Enum.flat_map(model.item_definitions, fn {name, item} ->
       validate_alias(Imports.scope(model, name), item, %{}) ++
         required(item, [:name], {:item_definition, name}) ++
+        validate_signature(item.function_item, name) ++
         validate_item_components(item.components, name)
     end)
   end
@@ -193,19 +194,25 @@ defmodule Boxic.DMN.Validator do
     if Map.has_key?(seen, key) do
       [{:cyclic_type_alias, key}]
     else
-      type = String.replace_prefix(item.type_ref, "function:", "")
-
-      case Imports.item(model, type) do
+      case Imports.item(model, item.type_ref) do
         nil -> []
         {scope, base} -> validate_alias(scope, base, Map.put(seen, key, true))
       end
     end
   end
 
+  defp validate_signature(nil, _), do: []
+
+  defp validate_signature(signature, owner) do
+    distinct(signature.parameters, owner) ++
+      Enum.flat_map(signature.parameters, &validate_variable(&1, {:function_item, owner}))
+  end
+
   defp validate_item_components(components, owner) do
     distinct(components, owner) ++
       Enum.flat_map(components, fn component ->
         required(component, [:name], {:item_component, owner}) ++
+          validate_signature(component.function_item, component.name) ++
           validate_item_components(component.components, "#{owner}.#{component.name}")
       end)
   end
@@ -234,7 +241,8 @@ defmodule Boxic.DMN.Validator do
               else: [{:unresolved_service_input, id, reference}]
           end)
 
-      errors ++ output_errors ++ input_errors
+      missing = if service.output_decisions == [], do: [{:missing_service_output, id}], else: []
+      errors ++ missing ++ output_errors ++ input_errors
     end)
   end
 

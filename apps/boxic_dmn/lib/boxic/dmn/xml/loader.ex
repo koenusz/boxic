@@ -34,7 +34,7 @@ defmodule Boxic.DMN.XML.Loader do
   alias Boxic.DMN.XML.SchemaValidator
 
   @normalized_element_names ~w(
-    definitions import itemDefinition itemComponent typeRef allowedValues typeConstraint
+    definitions import itemDefinition itemComponent functionItem parameters typeRef allowedValues typeConstraint
     inputData variable decision informationRequirement requiredInput
     requiredDecision knowledgeRequirement requiredKnowledge
     businessKnowledgeModel encapsulatedLogic formalParameter decisionService
@@ -50,6 +50,8 @@ defmodule Boxic.DMN.XML.Loader do
   @retained_attributes %{
     "definitions" => ~w(id name namespace expressionLanguage typeLanguage),
     "import" => ~w(name namespace locationURI importType),
+    "functionItem" => ~w(id outputTypeRef),
+    "parameters" => ~w(id name typeRef),
     "itemDefinition" => ~w(id name isCollection),
     "itemComponent" => ~w(id name isCollection),
     "inputData" => ~w(id name),
@@ -617,18 +619,26 @@ defmodule Boxic.DMN.XML.Loader do
     end
   end
 
-  defp parse_item_definition(node) do
-    function_item = node |> nodes("./*[local-name()='functionItem']") |> List.first()
+  defp parse_function_item(node) do
+    if function = List.first(nodes(node, "./*[local-name()='functionItem']")) do
+      %Model.FunctionItem{
+        id: attr(function, "id"),
+        output_type_ref: attr(function, "outputTypeRef"),
+        parameters:
+          Enum.map(nodes(function, "./*[local-name()='parameters']"), &parse_parameter/1)
+      }
+    end
+  end
 
+  defp parse_item_definition(node) do
     %ItemDefinition{
       id: attr(node, "id"),
       name: attr(node, "name"),
-      type_ref:
-        child_text_value(node, "typeRef") ||
-          (function_item && "function:" <> (attr(function_item, "outputTypeRef") || "Any")),
+      type_ref: child_text_value(node, "typeRef"),
+      function_item: parse_function_item(node),
       allowed_values: child_text(node, "allowedValues"),
       type_constraint: child_text(node, "typeConstraint"),
-      is_collection: attr(node, "isCollection") == "true",
+      is_collection: attr(node, "isCollection") in ["true", "1"],
       components:
         Enum.map(nodes(node, "./*[local-name()='itemComponent']"), &parse_item_component/1)
     }
@@ -636,12 +646,13 @@ defmodule Boxic.DMN.XML.Loader do
 
   defp parse_item_component(node) do
     %ItemComponent{
+      function_item: parse_function_item(node),
       id: attr(node, "id"),
       name: attr(node, "name"),
       type_ref: child_text_value(node, "typeRef"),
       allowed_values: child_text(node, "allowedValues"),
       type_constraint: child_text(node, "typeConstraint"),
-      is_collection: attr(node, "isCollection") == "true",
+      is_collection: attr(node, "isCollection") in ["true", "1"],
       components:
         Enum.map(nodes(node, "./*[local-name()='itemComponent']"), &parse_item_component/1)
     }

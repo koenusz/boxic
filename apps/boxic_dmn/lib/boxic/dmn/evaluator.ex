@@ -219,8 +219,9 @@ defmodule Boxic.DMN.Evaluator do
          model
        )
        when is_binary(text) do
-    context = with_expression_language(context, language)
-    context = Map.put(context, "__feel_types__", model.item_definitions)
+    context =
+      with_expression_language(context, language)
+      |> with_types(model)
 
     with {:ok, value} <- Boxic.FEEL.evaluate(text, context) do
       coerce_result(value, type_ref, model)
@@ -228,7 +229,12 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp eval_box(%DecisionTable{} = table, context, model),
-    do: DecisionTableEvaluator.evaluate(table, context, &coerce_result(&1, &2, model))
+    do:
+      DecisionTableEvaluator.evaluate(
+        table,
+        with_types(context, model),
+        &coerce_result(&1, &2, model)
+      )
 
   defp eval_box(%ContextExpression{} = expression, context, model),
     do: evaluate_context(expression, context, model)
@@ -542,6 +548,21 @@ defmodule Boxic.DMN.Evaluator do
 
   # The language of the definitions selects the FEEL dialect for the whole model; a literal
   # expression can override it with its own `expressionLanguage`.
+  defp with_types(context, model) do
+    namespace = model.definitions.namespace
+
+    lookup = fn ns, name ->
+      source = if ns == namespace, do: model, else: Imports.scope(model, ns <> "#")
+
+      case Imports.item(source, name) do
+        nil -> nil
+        {owner, item} -> {owner.definitions.namespace, item}
+      end
+    end
+
+    Map.put(context, Boxic.FEEL.Types, {namespace, lookup})
+  end
+
   defp model_context(%Model{definitions: %{expression_language: language}}, context),
     do:
       Boxic.FEEL.put_dialect(
@@ -703,7 +724,7 @@ defmodule Boxic.DMN.Evaluator do
              |> Map.merge(Map.new(Enum.zip(names, values))),
              model
            ) do
-      coerce_result(result, bkm.variable && bkm.variable.type_ref, model)
+      coerce_invocable_result(result, bkm.variable, model)
     end
   end
 
@@ -743,7 +764,7 @@ defmodule Boxic.DMN.Evaluator do
           values -> Map.new(values)
         end
 
-      coerce_result(result, service.variable && service.variable.type_ref, model)
+      coerce_invocable_result(result, service.variable, model)
     end
   end
 
@@ -776,6 +797,28 @@ defmodule Boxic.DMN.Evaluator do
         end)
 
       {:ok, context}
+    end
+  end
+
+  # The invocation yields the signature's result, whereas the variable
+  # itself holds a function. Resolve aliases in their defining namespace.
+  defp coerce_invocable_result(value, nil, _), do: {:ok, value}
+
+  defp coerce_invocable_result(value, variable, model) do
+    type = variable.type_ref
+
+    case type && signature(model, type) do
+      {scope, signature} -> coerce_result(value, signature.output_type_ref, scope)
+      nil -> coerce_result(value, type, model)
+    end
+  end
+
+  defp signature(model, type) do
+    case Imports.item(model, type) do
+      {_, %{is_collection: true}} -> nil
+      {scope, %{function_item: %Model.FunctionItem{} = signature}} -> {scope, signature}
+      {scope, %{type_ref: base}} when is_binary(base) -> signature(scope, base)
+      _ -> nil
     end
   end
 
@@ -937,7 +980,7 @@ defmodule Boxic.DMN.Evaluator do
   defp coerce_duration_kind(_duration, type), do: {:error, {:type_error, type}}
 
   defp coerce_item_definition(value, definition, {model, _} = conversion, siblings \\ %{}) do
-    context = model_context(model, siblings)
+    context = model_context(model, siblings) |> with_types(model)
 
     with {:ok, converted} <- convert_item(value, definition, conversion),
          :ok <- check_allowed(converted, definition, context),
@@ -998,7 +1041,6 @@ defmodule Boxic.DMN.Evaluator do
   # an unconstrained value, or a function.
   defp unwrap_singleton?(%{components: components}, _model) when components != [], do: true
   defp unwrap_singleton?(%{type_ref: type}, _model) when type in [nil, "Any"], do: false
-  defp unwrap_singleton?(%{type_ref: "function:" <> _output}, _model), do: false
 
   defp unwrap_singleton?(%{type_ref: type}, model) do
     case Imports.item(model, type) do
@@ -1031,22 +1073,14 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
+  defp coerce_item_value(value, %{function_item: %Model.FunctionItem{} = signature}, {model, _}) do
+    if Boxic.FEEL.Types.function_item?(value, signature, with_types(%{}, model)),
+      do: {:ok, value},
+      else: {:error, {:type_error, :function}}
+  end
+
   defp coerce_item_value(value, definition, model),
-    do: coerce_item_base(value, definition.type_ref || "Any", model)
-
-  defp coerce_item_base(%Boxic.FEEL.Function{} = value, "function:" <> _output_type, _model),
-    do: {:ok, value}
-
-  defp coerce_item_base({:external_function, _} = value, "function:" <> _output_type, _model),
-    do: {:ok, value}
-
-  defp coerce_item_base({:builtin, _} = value, "function:" <> _output_type, _model),
-    do: {:ok, value}
-
-  defp coerce_item_base(value, "function:" <> output_type, model),
-    do: coerce_type(value, output_type, model)
-
-  defp coerce_item_base(value, type, model), do: coerce_type(value, type, model)
+    do: coerce_type(value, definition.type_ref || "Any", model)
 
   defp service_inputs(model, references) do
     Enum.reduce_while(references, {:ok, []}, fn id, {:ok, inputs} ->

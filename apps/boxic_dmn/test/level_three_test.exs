@@ -185,6 +185,20 @@ defmodule Boxic.DMN.LevelThreeTest do
     assert {:ok, model} = DMN.load_xml(local, imports: %{"urn:b" => remote})
     assert {:ok, %Decimal{coef: 3}} = DMN.evaluate(model, "Result")
 
+    check =
+      doc(
+        "urn:a",
+        import_xml("urn:b", "ext") <>
+          item.("Base", "boolean") <>
+          decision(
+            "Result",
+            "[3 instance of ext.Amount, true instance of ext.Amount, [3] instance of list&lt;ext.Amount&gt;, true instance of Base]"
+          )
+      )
+
+    assert {:ok, scoped} = DMN.load_xml(check, imports: %{"urn:b" => remote})
+    assert {:ok, [true, false, true, true]} = DMN.evaluate(scoped, "Result")
+
     cyclic =
       doc(
         "urn:c",

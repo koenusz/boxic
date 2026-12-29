@@ -1,5 +1,6 @@
 defmodule Boxic.DMN.View.Logic do
   @moduledoc false
+  import Boxic.DMN.XML.Nodes
   import Boxic.DMN.View.Markup
 
   @expressions ~w(literalExpression decisionTable context invocation relation list functionDefinition encapsulatedLogic conditional filter for some every)

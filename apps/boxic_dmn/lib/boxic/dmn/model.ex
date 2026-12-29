@@ -281,6 +281,17 @@ defmodule Boxic.DMN.Model.DecisionService do
         }
 end
 
+defmodule Boxic.DMN.Model.FunctionItem do
+  @moduledoc "Ordered parameter declarations and result type of a DMN function item."
+  defstruct [:id, :output_type_ref, parameters: []]
+
+  @type t :: %__MODULE__{
+          id: String.t() | nil,
+          output_type_ref: String.t() | nil,
+          parameters: [Boxic.DMN.Model.Variable.t()]
+        }
+end
+
 defmodule Boxic.DMN.Model.ItemDefinition do
   @moduledoc """
   Normalized DMN item definition with recursive components.
@@ -292,6 +303,7 @@ defmodule Boxic.DMN.Model.ItemDefinition do
     :id,
     :name,
     :type_ref,
+    :function_item,
     :allowed_values,
     :type_constraint,
     :is_collection,
@@ -302,6 +314,7 @@ defmodule Boxic.DMN.Model.ItemDefinition do
           id: String.t() | nil,
           name: String.t() | nil,
           type_ref: String.t() | nil,
+          function_item: Boxic.DMN.Model.FunctionItem.t() | nil,
           allowed_values: String.t() | nil,
           type_constraint: String.t() | nil,
           is_collection: boolean() | nil,
@@ -315,6 +328,7 @@ defmodule Boxic.DMN.Model.ItemComponent do
     :id,
     :name,
     :type_ref,
+    :function_item,
     :allowed_values,
     :type_constraint,
     :is_collection,
@@ -325,6 +339,7 @@ defmodule Boxic.DMN.Model.ItemComponent do
           id: String.t() | nil,
           name: String.t() | nil,
           type_ref: String.t() | nil,
+          function_item: Boxic.DMN.Model.FunctionItem.t() | nil,
           allowed_values: String.t() | nil,
           type_constraint: String.t() | nil,
           is_collection: boolean() | nil,

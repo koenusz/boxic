@@ -11,6 +11,7 @@ defmodule Boxic.DMN.View do
   alias Boxic.DMN.Document
   alias Boxic.DMN.View.{Logic, Requirements}
   alias Boxic.DMN.XML.Element
+  import Boxic.DMN.XML.Nodes
   import Boxic.DMN.View.Markup
 
   @external_resource Path.join(__DIR__, "view/style.css")

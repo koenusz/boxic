@@ -38,6 +38,18 @@ defmodule Boxic.DMN.Document do
     _ -> {:error, :invalid_document}
   end
 
+  @doc """
+  Check a completed DMN 1.6 document against the schema and local metamodel rules.
+
+  Pass XML or an edited tree. Supply referenced documents as a namespace-keyed
+  map with `imports: %{"urn:pricing" => pricing_xml}`. No documents are fetched.
+  The checks include requirement targets, service boundaries, signatures,
+  binding names and table shape. Use `Boxic.DMN.load_xml/2` separately to
+  check executability. Incomplete documents can still be read and edited.
+  """
+  @spec validate(binary() | Element.t(), keyword()) :: :ok | {:error, term()}
+  def validate(document, opts \\ []), do: Boxic.DMN.Document.Checks.validate(document, opts)
+
   defp definitions_root(root) do
     if List.last(String.split(root.name, ":")) == "definitions",
       do: :ok,
