@@ -5,6 +5,17 @@ defmodule Boxic.MoneyTest do
   @opts [extensions: [Boxic.Money]]
   @portable %{"amount" => "63.20", "currency" => "USD"}
 
+  test "rejects malformed portable contexts and invalid constructor arities" do
+    assert {:error, :invalid_money} = Boxic.Money.cast(Map.put(@portable, "extra", true))
+    assert {:error, :invalid_money} = Boxic.Money.dump(nil)
+    opts = [on_diagnostic: &send(self(), &1)] ++ @opts
+    assert {:ok, nil} = FEEL.evaluate("money()", %{}, opts)
+    assert_received %{code: :arity_error}
+    assert {:ok, nil} = FEEL.evaluate("money(input).missing", %{"input" => @portable}, opts)
+    assert {:ok, nil} = FEEL.evaluate("money(input)", %{"input" => "invalid"}, opts)
+    assert_received %{code: :invalid_money}
+  end
+
   test "portable strings round trip without losing scale or currency" do
     assert {:ok, %Money{} = value} = Boxic.Money.cast(@portable)
     assert {:ok, @portable} = Boxic.Money.dump(value)

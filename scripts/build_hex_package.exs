@@ -1,7 +1,7 @@
 defmodule Boxic.BuildHexPackage do
   @moduledoc false
 
-  @publishable_apps ~w(boxic_feel boxic_dmn)
+  @publishable_apps ~w(boxic_feel boxic_dmn boxic_money)
   @umbrella_paths ~r/^\s+(build_path|config_path|deps_path|lockfile): .*,$\n/m
   @umbrella_dependency "{:boxic_feel, @boxic_feel_requirement, in_umbrella: true}"
   @hex_dependency "{:boxic_feel, @boxic_feel_requirement}"
@@ -34,7 +34,7 @@ defmodule Boxic.BuildHexPackage do
   defp parse_args!(_args) do
     Mix.raise(
       "usage: mix run scripts/build_hex_package.exs " <>
-        "boxic_feel|boxic_dmn [OUTPUT.tar]"
+        "boxic_feel|boxic_dmn|boxic_money [OUTPUT.tar]"
     )
   end
 
@@ -48,10 +48,17 @@ defmodule Boxic.BuildHexPackage do
     standalone = Regex.replace(@umbrella_paths, source, "")
 
     standalone =
-      if app == "boxic_dmn" do
-        replace_once!(standalone, @umbrella_dependency, @hex_dependency)
-      else
-        standalone
+      case app do
+        "boxic_dmn" ->
+          replace_once!(standalone, @umbrella_dependency, @hex_dependency)
+
+        "boxic_money" ->
+          standalone
+          |> replace_once!("{:boxic_feel, in_umbrella: true}", ~s({:boxic_feel, "~> 0.5.1"}))
+          |> replace_once!("[{:boxic_dmn, in_umbrella: true, only: :test}]", "[]")
+
+        _ ->
+          standalone
       end
 
     if standalone == source do

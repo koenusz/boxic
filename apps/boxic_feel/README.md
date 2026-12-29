@@ -11,7 +11,7 @@ Add `boxic_feel` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_feel, "~> 0.5.0"}
+    {:boxic_feel, "~> 0.5.1"}
   ]
 end
 ```
@@ -40,7 +40,7 @@ supplies in-scope names. Successful results contain `:wildcard` for `-`,
 for `not(...)`. Each test is an AST. Commas inside strings and function
 calls stay inside the test.
 
-## Editor APIs (unreleased)
+## Editor APIs
 
 Use `Boxic.FEEL.analyze/3` when bindings are type declarations. For example,
 the following expression projects a numeric field across a list.

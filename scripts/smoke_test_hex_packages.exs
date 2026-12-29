@@ -4,18 +4,20 @@ defmodule Boxic.SmokeTestHexPackages do
   @repo_name "hexpm"
   @forbidden_directories ~w(test tck vendor compatibility artifacts scripts)
 
-  def run([feel_archive, dmn_archive]) do
+  def run([feel_archive, dmn_archive, money_archive]) do
     root = File.cwd!()
     feel_archive = Path.expand(feel_archive, root)
     dmn_archive = Path.expand(dmn_archive, root)
+    money_archive = Path.expand(money_archive, root)
     workspace = workspace_path()
 
     assert_file!(feel_archive)
     assert_file!(dmn_archive)
+    assert_file!(money_archive)
 
     try do
       File.mkdir_p!(workspace)
-      repository = build_repository!(root, workspace, feel_archive, dmn_archive)
+      repository = build_repository!(root, workspace, feel_archive, dmn_archive, money_archive)
       {server, url} = start_repository!(repository)
 
       try do
@@ -23,6 +25,7 @@ defmodule Boxic.SmokeTestHexPackages do
         configure_repository!(workspace, url, Path.join(repository, "public_key"), env)
         smoke_test_feel!(workspace, env)
         smoke_test_dmn!(workspace, env)
+        smoke_test_money!(workspace, env)
       after
         :inets.stop(:httpd, server)
       end
@@ -30,24 +33,25 @@ defmodule Boxic.SmokeTestHexPackages do
       File.rm_rf!(workspace)
     end
 
-    IO.puts("Clean-consumer smoke tests passed for boxic_feel and boxic_dmn")
+    IO.puts("Clean-consumer smoke tests passed for boxic_feel, boxic_dmn and boxic_money")
   end
 
   def run(_args) do
     Mix.raise(
       "usage: mix run scripts/smoke_test_hex_packages.exs " <>
-        "FEEL_ARCHIVE.tar DMN_ARCHIVE.tar"
+        "FEEL_ARCHIVE.tar DMN_ARCHIVE.tar MONEY_ARCHIVE.tar"
     )
   end
 
-  defp build_repository!(root, workspace, feel_archive, dmn_archive) do
+  defp build_repository!(root, workspace, feel_archive, dmn_archive, money_archive) do
     repository = Path.join(workspace, "repository")
     tarballs = Path.join(repository, "tarballs")
     private_key = Path.join(workspace, "private_key.pem")
 
     File.mkdir_p!(tarballs)
-    File.cp!(feel_archive, Path.join(tarballs, "boxic_feel-0.5.0.tar"))
-    File.cp!(dmn_archive, Path.join(tarballs, "boxic_dmn-0.6.0.tar"))
+    File.cp!(feel_archive, Path.join(tarballs, "boxic_feel-0.5.1.tar"))
+    File.cp!(dmn_archive, Path.join(tarballs, "boxic_dmn-0.6.1.tar"))
+    File.cp!(money_archive, Path.join(tarballs, "boxic_money-0.1.0.tar"))
     copy_locked_packages!(root, tarballs)
     write_private_key!(private_key)
 
@@ -122,10 +126,13 @@ defmodule Boxic.SmokeTestHexPackages do
   defp smoke_test_feel!(workspace, env) do
     project = Path.join(workspace, "feel_consumer")
     create_project!(project, "feel_consumer", "FeelConsumer", env)
-    write_mix_file!(project, "FeelConsumer", [{:boxic_feel, "~> 0.5.0"}])
+    write_mix_file!(project, "FeelConsumer", [{:boxic_feel, "~> 0.5.1"}])
     fetch_and_compile!(project, env)
 
     File.write!(Path.join(project, "smoke.exs"), """
+    false = Code.ensure_loaded?(Money)
+    {:ok, :wildcard} = Boxic.FEEL.parse_unary_tests("-")
+    {:ok, %{type: "number"}} = Boxic.FEEL.analyze("sum(xs)", %{"xs" => "list<number>"})
     {:ok, nil} = Boxic.FEEL.evaluate("[1 / 0, 3]", %{}, error_mode: :strict)
     {:ok, value} = Boxic.FEEL.evaluate("sum(list: [1, 2])")
 
@@ -141,7 +148,7 @@ defmodule Boxic.SmokeTestHexPackages do
   defp smoke_test_dmn!(workspace, env) do
     project = Path.join(workspace, "dmn_consumer")
     create_project!(project, "dmn_consumer", "DmnConsumer", env)
-    write_mix_file!(project, "DmnConsumer", [{:boxic_dmn, "~> 0.6.0"}])
+    write_mix_file!(project, "DmnConsumer", [{:boxic_dmn, "~> 0.6.1"}])
     fetch_and_compile!(project, env)
 
     unless File.dir?(Path.join([project, "deps", "boxic_feel"])) do
@@ -189,6 +196,8 @@ defmodule Boxic.SmokeTestHexPackages do
     {:ok, page} = Boxic.DMN.View.html(upgraded)
     true = String.contains?(page, "Greeting")
     false = String.contains?(page, "<details")
+    false = Code.ensure_loaded?(Money)
+    {:ok, %{definitions: :feel}} = Boxic.DMN.expression_languages(newer)
     {:ok, "Hello Ada"} = Boxic.DMN.evaluate(newer, "Greeting", %{"name" => "Ada"})
     {:ok, "Hello Ada"} = Boxic.DMN.evaluate(model, "Greeting", %{"name" => "Ada"})
     """)
@@ -196,7 +205,26 @@ defmodule Boxic.SmokeTestHexPackages do
     run!("mix", ["run", "smoke.exs"], cd: project, env: env)
     verify_installed_package!(project, "boxic_feel")
     verify_installed_package!(project, "boxic_dmn")
-    verify_standalone_mix_file!(project)
+    verify_standalone_mix_file!(project, "boxic_dmn")
+  end
+
+  defp smoke_test_money!(workspace, env) do
+    project = Path.join(workspace, "money_consumer")
+    create_project!(project, "money_consumer", "MoneyConsumer", env)
+    write_mix_file!(project, "MoneyConsumer", [{:boxic_money, "~> 0.1.0"}])
+    fetch_and_compile!(project, env)
+
+    File.write!(Path.join(project, "smoke.exs"), """
+    false = Code.ensure_loaded?(Boxic.DMN)
+    input = %{"total" => Money.new(:USD, "63.20")}
+    opts = [extensions: [Boxic.Money], dialect: :b_feel]
+    {:ok, result} = Boxic.FEEL.evaluate("total * 2", input, opts)
+    {:ok, %{"currency" => "USD", "amount" => "126.40"}} = Boxic.Money.dump(result)
+    """)
+
+    run!("mix", ["run", "smoke.exs"], cd: project, env: env)
+    verify_installed_package!(project, "boxic_money")
+    verify_standalone_mix_file!(project, "boxic_money")
   end
 
   defp create_project!(project, app, module, env) do
@@ -221,7 +249,7 @@ defmodule Boxic.SmokeTestHexPackages do
       def project do
         [
           app: :#{Macro.underscore(module)},
-          version: "0.5.0",
+          version: "0.5.1",
           elixir: "~> 1.20",
           start_permanent: Mix.env() == :prod,
           deps: deps()
@@ -256,12 +284,12 @@ defmodule Boxic.SmokeTestHexPackages do
     end)
   end
 
-  defp verify_standalone_mix_file!(project) do
-    mix_file = File.read!(Path.join([project, "deps", "boxic_dmn", "mix.exs"]))
+  defp verify_standalone_mix_file!(project, app) do
+    mix_file = File.read!(Path.join([project, "deps", app, "mix.exs"]))
 
     case Enum.find(["in_umbrella", "../../", "path:"], &String.contains?(mix_file, &1)) do
       nil -> :ok
-      marker -> Mix.raise("boxic_dmn package contains umbrella-relative marker #{marker}")
+      marker -> Mix.raise("#{app} package contains umbrella-relative marker #{marker}")
     end
   end
 

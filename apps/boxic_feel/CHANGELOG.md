@@ -5,7 +5,7 @@ All notable changes to `boxic_feel` will be documented in this file.
 The project follows Semantic Versioning. While the package is below version
 1.0.0, breaking changes increment the minor version.
 
-## Unreleased
+## 0.5.1 - 2026-12-29
 
 - Add `references/2`, `references_ast/2` and opt-in missing-input diagnostics.
 - Publish the standard function catalog through `functions/0` and add typed

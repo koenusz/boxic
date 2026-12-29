@@ -4,9 +4,9 @@ defmodule Boxic.InspectHexPackage do
   @outer_files ~w(VERSION CHECKSUM metadata.config contents.tar.gz)
   @required_files ~w(mix.exs README.md LICENSE CHANGELOG.md)
   @forbidden_prefixes ~w(test/ compatibility/ artifacts/ scripts/ tck/ vendor/)
-  @versions %{"boxic_feel" => "0.5.0", "boxic_dmn" => "0.6.0"}
+  @versions %{"boxic_feel" => "0.5.1", "boxic_dmn" => "0.6.1", "boxic_money" => "0.1.0"}
 
-  def run([app, archive]) when app in ~w(boxic_feel boxic_dmn) do
+  def run([app, archive]) when app in ~w(boxic_feel boxic_dmn boxic_money) do
     archive = Path.expand(archive)
     {:ok, outer} = :erl_tar.extract(String.to_charlist(archive), [:memory])
     outer_names = Enum.map(outer, fn {name, _contents} -> to_string(name) end)
@@ -97,14 +97,28 @@ defmodule Boxic.InspectHexPackage do
     assert_equal!("boxic_feel dependencies", Enum.sort(names), ~w(decimal tz))
   end
 
+  defp verify_requirements!("boxic_money", requirements) do
+    names = Enum.map(requirements, &requirement_name/1)
+    assert_equal!("boxic_money dependencies", Enum.sort(names), ~w(boxic_feel decimal ex_money))
+    verify_feel_requirement!(requirements)
+  end
+
   defp verify_requirements!("boxic_dmn", requirements) do
+    assert_equal!("boxic_dmn dependencies", Enum.map(requirements, &requirement_name/1), [
+      "boxic_feel"
+    ])
+
+    verify_feel_requirement!(requirements)
+  end
+
+  defp verify_feel_requirement!(requirements) do
     case Enum.find(requirements, &(requirement_name(&1) == "boxic_feel")) do
       nil ->
         Mix.raise("boxic_dmn package does not depend on boxic_feel")
 
       requirement ->
         requirement = requirement |> normalize() |> Map.new()
-        assert_equal!("boxic_feel requirement", requirement["requirement"], "~> 0.5.0")
+        assert_equal!("boxic_feel requirement", requirement["requirement"], "~> 0.5.1")
     end
   end
 

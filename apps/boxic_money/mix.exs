@@ -13,10 +13,15 @@ defmodule BoxicMoney.MixProject do
       description: "Optional ex_money values and operators for Boxic FEEL and DMN.",
       source_url: "https://github.com/koenusz/boxic",
       package: [
+        files: ~w(lib mix.exs README.md LICENSE CHANGELOG.md),
         licenses: ["Apache-2.0"],
         links: %{"GitHub" => "https://github.com/koenusz/boxic"}
       ],
-      docs: [main: "readme", extras: ["README.md"]],
+      docs: [
+        main: "readme",
+        source_ref: "boxic_money-v0.1.0",
+        extras: ["README.md", "CHANGELOG.md"]
+      ],
       deps: deps()
     ]
   end

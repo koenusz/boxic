@@ -2,7 +2,9 @@
 
 An optional Boxic extension for native `%Money{}` values from `ex_money`.
 The core FEEL and DMN packages have no dependency on this package.
-This package is under development. The examples use the umbrella checkout.
+Add `{:boxic_money, "~> 0.1.0"}` to your dependencies. This installs
+`boxic_feel ~> 0.5.1` and `ex_money ~> 6.3`. For decision tables, also
+add `{:boxic_dmn, "~> 0.6.1"}`.
 
 ## Evaluation
 

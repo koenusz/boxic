@@ -1,6 +1,6 @@
 # Release checklist
 
-Use this checklist independently for `boxic_feel` and `boxic_dmn` releases.
+Use this checklist for `boxic_feel`, `boxic_dmn` and `boxic_money` releases.
 Track the broader publication-readiness work in
 [`HEX_RELEASE_READINESS_PLAN.md`](HEX_RELEASE_READINESS_PLAN.md).
 
@@ -38,24 +38,28 @@ Run coverage and documentation independently for each publishable package:
 ```bash
 (cd apps/boxic_feel && mix test --cover && mix docs --warnings-as-errors)
 (cd apps/boxic_dmn && mix test --cover && mix docs --warnings-as-errors)
+(cd apps/boxic_money && mix test --cover && mix docs --warnings-as-errors)
 ```
 
 The initial measured coverage floors are 40% for `boxic_feel` and 50% for
 `boxic_dmn`. Raise them as focused tests improve; do not lower them to
 accommodate a regression.
 
-Build and inspect both staged archives:
+Build and inspect all three staged archives. Publish FEEL first when a
+dependent package requires a new FEEL version.
 
 ```bash
 mix run scripts/build_hex_package.exs boxic_feel /tmp/boxic_feel.tar
 mix run scripts/build_hex_package.exs boxic_dmn /tmp/boxic_dmn.tar
+mix run scripts/build_hex_package.exs boxic_money /tmp/boxic_money.tar
 mix run scripts/inspect_hex_package.exs boxic_feel /tmp/boxic_feel.tar
 mix run scripts/inspect_hex_package.exs boxic_dmn /tmp/boxic_dmn.tar
+mix run scripts/inspect_hex_package.exs boxic_money /tmp/boxic_money.tar
 mix run scripts/smoke_test_hex_packages.exs \
-  /tmp/boxic_feel.tar /tmp/boxic_dmn.tar
+  /tmp/boxic_feel.tar /tmp/boxic_dmn.tar /tmp/boxic_money.tar
 ```
 
-Both packages support Elixir 1.20.x. CI tests the lower supported OTP boundary
+All three packages support Elixir 1.20.x. CI tests the lower supported OTP boundary
 on Elixir 1.20.0 / OTP 27.3 and the project toolchain on Elixir 1.20.0 /
 OTP 29.0.1.
 
@@ -66,8 +70,9 @@ OTP 29.0.1.
 
       mix run scripts/build_hex_package.exs boxic_feel /tmp/boxic_feel.tar
       mix run scripts/build_hex_package.exs boxic_dmn /tmp/boxic_dmn.tar
+      mix run scripts/build_hex_package.exs boxic_money /tmp/boxic_money.tar
 
-- [x] Both staged packages pass the clean-consumer smoke test.
+- [x] All three staged packages pass the clean-consumer smoke test.
 - [x] `bash scripts/verify_tck_pin.sh` confirms the vendored corpus and pinned commit.
 - [x] Both implemented profiles pass without failed, errored, or missing entries.
 - [x] The FEEL profile reports exactly the 18 known unsupported cases from

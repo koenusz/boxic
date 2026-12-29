@@ -5,6 +5,7 @@ root_license="LICENSE"
 package_licenses=(
   "apps/boxic_feel/LICENSE"
   "apps/boxic_dmn/LICENSE"
+  "apps/boxic_money/LICENSE"
 )
 
 if [[ ! -f "$root_license" ]]; then
