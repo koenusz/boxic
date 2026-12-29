@@ -1110,8 +1110,8 @@ defmodule Boxic.FEEL.Builtins do
 
   defp insert_before(list, position, value) do
     with {:ok, position} <- decimal_to_integer(position),
-         true <- position != 0 and abs(position) <= length(list) + 1 do
-      index = if position > 0, do: position - 1, else: length(list) + position + 1
+         true <- position != 0 and abs(position) <= length(list) do
+      index = if position > 0, do: position - 1, else: length(list) + position
       {:ok, List.insert_at(list, index, value)}
     else
       _ -> {:error, err(:evaluation_error, "insert position is outside the list")}
@@ -1163,7 +1163,7 @@ defmodule Boxic.FEEL.Builtins do
 
   defp sublist_length(value) do
     with {:ok, length} <- decimal_to_integer(value),
-         true <- length >= 0,
+         true <- length > 0,
          do: {:ok, length},
          else: (_ -> :error)
   end
