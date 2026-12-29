@@ -2,8 +2,14 @@ defmodule Boxic.DMN.XMLData do
   @moduledoc """
   Maps XML instance data into a FEEL context under DMN 1.6 Tables 71 and 72.
 
-  Keys are local names. Values remain strings unless a caller provides schema
-  types by path. Use "@name" for attribute paths. No external schema is fetched.
+  Table 71 uses local names for unambiguous keys. Where different lexical
+  XML names would share a key in the same context, keep their prefixes as
+  described in §10.3.3. The mapping never expands prefixes to namespace IRIs.
+  Only occurrences of the same lexical element name form a repeated value.
+
+  Type paths use the resulting keys, with "@" before attribute names, e.g.
+  `["order", "a:price"]` or `["order", "@b:id"]` in a collision. Values
+  otherwise remain strings. No external schema is fetched.
   """
   alias Boxic.DMN.XML.{Element, Tree}
 
@@ -19,15 +25,31 @@ defmodule Boxic.DMN.XMLData do
   @spec context(binary(), types()) :: {:ok, map()} | {:error, term()}
   def context(xml, types \\ %{}) when is_binary(xml) and is_map(types) do
     with {:ok, root} <- Tree.parse(xml) do
-      {:ok, children([root], [], types)}
+      key = local(root.name)
+      {:ok, %{key => element_value(root, [key], types)}}
     end
   catch
     {:mapping_error, reason} -> {:error, reason}
   end
 
-  defp children(elements, path, types) do
+  # Distinguish aliases even when they refer to the same namespace. Repeating
+  # an identical lexical name alone does not require a qualified key.
+  defp context_keys(attrs, elements) do
+    names = Enum.map(attrs, &elem(&1, 0)) ++ Enum.map(elements, & &1.name)
+
+    names
+    |> Enum.uniq()
+    |> Enum.group_by(&local/1)
+    |> Enum.flat_map(fn
+      {key, [name]} -> [{name, key}]
+      {_, names} -> Enum.map(names, &{&1, &1})
+    end)
+    |> Map.new()
+  end
+
+  defp children(elements, path, types, keys) do
     elements
-    |> Enum.group_by(&local(&1.name))
+    |> Enum.group_by(&Map.fetch!(keys, &1.name))
     |> Map.new(fn {key, items} ->
       values = Enum.map(items, &element_value(&1, path ++ [key], types))
 
@@ -45,6 +67,7 @@ defmodule Boxic.DMN.XMLData do
       end)
 
     elements = Enum.filter(node.children, &is_struct(&1, Element))
+    keys = context_keys(attrs, elements)
     text = for {:text, s} <- node.children, into: "", do: s
 
     cond do
@@ -55,20 +78,22 @@ defmodule Boxic.DMN.XMLData do
         if text == "", do: nil, else: value(text, path, types)
 
       elements == [] and text != "" ->
-        Map.put(attributes(attrs, path, types, "@"), "$content", value(text, path, types))
+        Map.put(attributes(attrs, path, types, "@", keys), "$content", value(text, path, types))
 
       true ->
-        Map.merge(attributes(attrs, path, types, ""), children(elements, path, types), fn _,
-                                                                                          _,
-                                                                                          _ ->
-          throw({:mapping_error, {:duplicate_key, path}})
-        end)
+        Map.merge(
+          attributes(attrs, path, types, "", keys),
+          children(elements, path, types, keys),
+          fn _, _, _ ->
+            throw({:mapping_error, {:duplicate_key, path}})
+          end
+        )
     end
   end
 
-  defp attributes(attrs, path, types, prefix) do
+  defp attributes(attrs, path, types, prefix, keys) do
     Enum.reduce(attrs, %{}, fn {name, v}, acc ->
-      key = local(name)
+      key = Map.fetch!(keys, name)
       if Map.has_key?(acc, prefix <> key), do: throw({:mapping_error, {:duplicate_key, path}})
       Map.put(acc, prefix <> key, value(v, path ++ ["@" <> key], types))
     end)

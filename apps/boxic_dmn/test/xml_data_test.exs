@@ -1,0 +1,87 @@
+defmodule Boxic.DMN.XMLDataTest do
+  use ExUnit.Case, async: true
+  alias Boxic.DMN
+  alias Boxic.DMN.XMLData
+
+  test "Table 71 keeps unambiguous local names and preserves repeated element order" do
+    xml = """
+    <p:order xmlns:p="urn:one" xmlns:q="urn:two">
+      <q:empty/><p:price>1</p:price><p:price>2</p:price>
+      <p:other><q:price>3</q:price></p:other>
+    </p:order>
+    """
+
+    assert {:ok, %{"order" => order}} = XMLData.context(xml)
+    assert order == %{"empty" => nil, "price" => ["1", "2"], "other" => %{"price" => "3"}}
+  end
+
+  test "§10.3.3 distinguishes prefixes, even aliases of one IRI, within each context" do
+    for ns <- ["urn:one", "urn:two"] do
+      xml = """
+      <order xmlns:p="urn:one" xmlns:q="#{ns}">
+        <p:price>7</p:price><q:price>nine</q:price><price>3</price><p:price>8</p:price>
+        <other><p:price>one</p:price></other>
+      </order>
+      """
+
+      types = %{["order", "p:price"] => :number, ["order", "price"] => :number}
+      assert {:ok, %{"order" => order}} = XMLData.context(xml, types)
+
+      assert order == %{
+               "p:price" => [Decimal.new(7), Decimal.new(8)],
+               "q:price" => "nine",
+               "price" => Decimal.new(3),
+               "other" => %{"price" => "one"}
+             }
+    end
+  end
+
+  test "attribute paths and mixed element and attribute keys retain the distinguishing prefix" do
+    xml = """
+    <order xmlns:p="urn:one" xmlns:q="urn:two" p:id="7">
+      <q:id>item</q:id><note p:id="true" q:id="x">text</note>
+    </order>
+    """
+
+    types = %{["order", "@p:id"] => :number, ["order", "note", "@p:id"] => :boolean}
+    assert {:ok, %{"order" => order}} = XMLData.context(xml, types)
+
+    assert order == %{
+             "p:id" => Decimal.new(7),
+             "q:id" => "item",
+             "note" => %{"@p:id" => true, "@q:id" => "x", "$content" => "text"}
+           }
+
+    assert {:error, {:duplicate_key, ["e"]}} =
+             XMLData.context(~s|<e xmlns:p="urn:p" p:id="x"><p:id>y</p:id></e>|)
+  end
+
+  test "§10.4 service consumes a typed XML context with colliding local names" do
+    model_xml = """
+    <definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/" name="Cart" namespace="urn:cart">
+      <inputData id="input" name="order"><variable name="order"/></inputData>
+      <decision id="first" name="First"><variable name="First" typeRef="number"/>
+        <informationRequirement><requiredInput href="#input"/></informationRequirement>
+        <literalExpression><text>get value(order, "a:price")</text></literalExpression>
+      </decision>
+      <decision id="total" name="Total"><variable name="Total" typeRef="number"/>
+        <informationRequirement><requiredInput href="#input"/></informationRequirement>
+        <informationRequirement><requiredDecision href="#first"/></informationRequirement>
+        <literalExpression><text>First + get value(order, "b:price")</text></literalExpression>
+      </decision>
+      <decisionService id="service" name="Quote"><variable name="Quote"/>
+        <outputDecision href="#total"/><encapsulatedDecision href="#first"/><inputData href="#input"/>
+      </decisionService>
+    </definitions>
+    """
+
+    xml =
+      ~s|<order xmlns:a="urn:a" xmlns:b="urn:b"><a:price>7</a:price><b:price>5</b:price></order>|
+
+    types = %{["order", "a:price"] => :number, ["order", "b:price"] => :number}
+    assert {:ok, data} = XMLData.context(xml, types)
+    assert :ok = DMN.Document.validate(model_xml)
+    assert {:ok, model} = DMN.load_xml(model_xml)
+    assert {:ok, Decimal.new(12)} == DMN.evaluate_service(model, "Quote", data)
+  end
+end
