@@ -19,6 +19,8 @@ The project follows Semantic Versioning. While the package is below version
   boxed logic and the full property tree.
 - Validate requirements across services and BKMs. Preserve annotations,
   order boxed context dependencies and rank compound priority outputs.
+- Validate compound output names, check explicit input domains once per
+  column and use FEEL ordering for COLLECT MIN and MAX.
 - Check table domains and apply result conversions to evaluated values.
   Use precise temporal equality in 1.6 and retain 1.5 compatibility.
 - Reject prohibited single-output attributes when exporting DMN 1.6.

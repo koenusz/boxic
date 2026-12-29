@@ -11,6 +11,10 @@ The project follows Semantic Versioning. While the package is below version
   null. Use `error_mode: :strict` to stop on the first semantic error or
   `:lenient` to continue. Supply `:on_diagnostic` to receive events instead
   of logging them. Unknown evaluation options are rejected.
+- Evaluate with 34 significant digits and half-even rounding. Include
+  decimal128 subnormal values and avoid binary floating-point conversions
+  in roots, powers, log, exp and sample standard deviation. Preserve
+  the eight-place log and exp results in the 1.5 profile.
 - Compare times with explicit offsets by UTC value and preserve fractional
   seconds when comparing times and date-times. Identity remains distinct.
 - Resolve names by token sequence and scope, including Unicode whitespace.

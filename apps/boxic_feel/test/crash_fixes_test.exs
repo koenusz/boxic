@@ -267,6 +267,7 @@ defmodule Boxic.FEEL.CrashFixesTest do
             {"10 ** 308.5", "3.162277660168379331998893544432719E+308"},
             {"1.5 ** 2000.5", "1.864505809496509943188179839863903E+352"},
             {"1e300 ** 1.5", "1e450"},
+            {"10 ** -6145", "1e-6145"},
             {"10 ** -6176", "1e-6176"},
             {"1e400 ** 0.5", "1e200"},
             {"(1e-400) ** 0.5", "1e-200"},
@@ -279,7 +280,9 @@ defmodule Boxic.FEEL.CrashFixesTest do
             {"exp(1000)", "1.970071114017046993888879352243323E+434"}
           ] do
         assert {:ok, result} = evaluate(expression)
-        assert Decimal.equal?(result, Decimal.new(expected)), inspect({expression, result})
+
+        assert Decimal.equal?(result, Decimal.new(expected, max_exponent: 6176)),
+               inspect({expression, result})
       end
     end
 
@@ -316,7 +319,6 @@ defmodule Boxic.FEEL.CrashFixesTest do
             "1 - 1e6144 * 10",
             "-1e6144 * 10 - 1e6144 * 10",
             "1e6144 / 1e-6000",
-            "10 ** -6145",
             "(-10) ** 6145",
             "(1e6144 * 10) - (1e6144 * 10)",
             "10 ** 6145 / 10 ** 6145",

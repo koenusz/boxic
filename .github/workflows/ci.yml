@@ -235,6 +235,7 @@ jobs:
           mix run scripts/check_level3.exs
           mix run --no-compile scripts/check_level3_documents.exs
           mix run --no-compile scripts/check_level3_adaptation.exs
+          python3 compatibility/level3/check_decimal.py
           mix run --no-compile compatibility/audit-1.6/probes.exs > artifacts/native.tsv
           python3 compatibility/level3/check.py artifacts/native.tsv artifacts/level3-pinned.json
 

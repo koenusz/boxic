@@ -8,7 +8,7 @@ requirements. It does not establish full compliance with every applicable point.
 ## Results on 2026-12-29
 
 The [original assessment](../audit-1.6/README.md) records the release
-behavior at `7465420`. The latest reports identify clean source `3227741`,
+behavior at `7465420`. The latest reports identify clean source `4596e18`,
 Elixir 1.20.0 and OTP 29. The package versions in
 the metadata still identify the previous releases. Use the source commit
 to reproduce these unreleased results.
@@ -30,10 +30,10 @@ than two values. The regression check limits that exception to the four
 identified cases. A diagnostic confirms observation, without proving that
 every event has the correct cause or severity.
 
-[Independent comparison](check.py) classifies all 80 passed ordinary
+[Independent comparison](check.py) classifies all 81 passed ordinary
 results per corpus with unequal serialized values. There are 43 duration
-scale differences, 19 decimal differences within the relative or absolute
-tolerance of 1e-12, eight scale or signed-zero differences, ten untyped
+scale differences, 24 decimal differences within the relative or absolute
+tolerance of 1e-12, four scale or signed-zero differences, ten untyped
 booleans in 0015 and one untyped numeric context in 0019. One result has
 two classes. The gate checks case identities and allowance categories.
 Tolerance remains a comparison convention, separate from decimal128
@@ -41,6 +41,11 @@ conformance.
 
 ## Native and derived evidence
 
+- [Decimal checks](check_decimal.py) verify 128 logarithms, exponentials,
+  square roots and fractional powers using Python Decimal at 100 digits
+  rounded to 34. Separate tests check the half-even tie rule, adjusted
+  exponent limits and restoration of the host's Decimal context. These
+  samples do not prove correctly rounded results for all possible inputs.
 - The [799 observations](probes.tsv) replay the frozen 1.6 probes. They
   include controls and deliberately invalid inputs. The checker compares
   each observation, with explicit assertions for key corrected behaviors.
@@ -48,10 +53,13 @@ conformance.
   order and truncation vary. It retains the parallel result counts.
 - The [local adaptation](../../scripts/check_level3_adaptation.exs) changes
   only MODEL and FEEL namespaces. Against unchanged 1.5 expectations it yields
-  3,541 passes, 18 unsupported results and two differences. In group 0068,
+  3,536 passes, 18 unsupported results and seven differences. Five cases
+  in groups 0052 and 0053 expect exp and log rounded to eight places.
+  The new values agree with independent Python Decimal calculations
+  at 34 significant digits. In group 0068,
   `time_005` and `datetime_003_a` expect equality for different fractional
-  seconds. Boxic returns false in both cases. The check asserts both original
-  and observed values and fails on any other difference. The 1.5 profile
+  seconds. Boxic returns false in both cases. The check asserts the original
+  and observed values for all seven and fails on any other difference. The 1.5 profile
   preserves the earlier whole-second behavior. For 1.6 we interpret Table 54
   using the decimal seconds of §§10.3.2.3.4–6 and the UTC form when both
   offsets are available. The [equality tests](../../apps/boxic_feel/test/equality_test.exs)
@@ -72,7 +80,7 @@ conformance.
 | R01–06, R13, R19 | The [property editor tests](../../apps/boxic_dmn/test/document_test.exs) exercise authority, knowledge, owner and performance associations. The [view tests](../../apps/boxic_dmn/test/view_test.exs) exercise symbols, label overrides, service boundaries, annotations and defaults. See the [map](properties.md) for graphical and property coverage. |
 | R07–12 | [Namespace and cycle tests](../../apps/boxic_dmn/test/level_three_test.exs) and the comparison corpus cover local precedence, alias collisions, circular imports, decision cycles, imported type aliases, cyclic type rejection and qualified service outputs. |
 | R14–18 | Scalar and collection domains, strict stops across dependencies, lenient continuation, language overrides and redacted events have executable witnesses. |
-| R20–29 | Tests cover defaults, FIRST output selection and structured unary lists. [Lexical tests](../../apps/boxic_feel/test/names_test.exs) exercise scope, token boundaries, whitespace and escapes. [S-FEEL tests](../../apps/boxic_feel/test/simple_grammar_test.exs) group witnesses by §9.2 rules 1–38, including all nine interval delimiter pairs and negative fixtures. |
+| R20–29 | Tests cover defaults, FIRST selection, structured unary lists, input and output domains, compound priority ties, output names and extrema of date values. [Lexical tests](../../apps/boxic_feel/test/names_test.exs) exercise scope, token boundaries, whitespace and escapes. [S-FEEL tests](../../apps/boxic_feel/test/simple_grammar_test.exs) group witnesses by §9.2 rules 1–38, including all nine interval delimiter pairs and negative fixtures. |
 | R30–36 | Arithmetic, projection, conversion and local dependency ordering have controls. A missing required input is a host error. An absent bare identifier resolves to null after scope lookup. Boxed and textual contexts use dependency order and report cycles. Binding a string to a number yields null even through aliases. |
 | R37–43 | [FEEL regressions](../../apps/boxic_feel/test/conformance_regression_test.exs) and [diagnostic tests](../../apps/boxic_feel/test/diagnostics_test.exs) cover named binding, quantifiers and language errors. Invalid non-Boolean conditions report an error and yield null in FEEL. |
 | R44–50 | XML instance mapping uses explicit type paths. Code-point string operations, [named calls](../../apps/boxic_feel/test/signatures_test.exs), service outputs and nested boxed expressions have examples. The signature matrix compares 100 positional and reordered named calls in each dialect. The [nesting matrix](../../apps/boxic_dmn/test/boxed_matrix_test.exs) exercises 12 inner expressions in 7 enclosing positions through schema validation, rendering and evaluation. It samples legal positions and does not exhaust arbitrary nesting. Self-referential context entries report a cycle. Recursive BKMs have separate tests. |
@@ -96,6 +104,7 @@ mix run --no-compile scripts/check_level3_documents.exs
 mix run --no-compile scripts/check_level3_adaptation.exs
 mix run --no-compile compatibility/audit-1.6/probes.exs > artifacts/native.tsv
 python3 compatibility/level3/check.py artifacts/native.tsv artifacts/level3-pinned.json
+python3 compatibility/level3/check_decimal.py
 ```
 
 For the additional [comparison checkout](https://github.com/dmn-tck/tck/tree/83608b156ec261462f55d9826ea11bc44f3d9c7d),
