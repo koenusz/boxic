@@ -17,7 +17,6 @@ The project follows Semantic Versioning. While the package is below version
   FIRST output evaluation to the selected rule.
 - Reject prohibited single-output attributes when exporting DMN 1.6.
 - Add a schema-checked DMN 1.6 property tree and XML instance data mapping.
-
 - Return the declared default or null when no rules match a RULE ORDER
   or OUTPUT ORDER decision table.
 

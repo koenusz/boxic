@@ -8,7 +8,8 @@ representation, combination of model properties, and FEEL semantic rule.
 ## Results on 2026-12-29
 
 The [original assessment](../audit-1.6/README.md) records the release
-behavior at `7465420`. The reports identify their clean source commit in metadata. Runs used Elixir 1.20.0 and OTP 29. The package versions in
+behavior at `7465420`. The latest reports identify clean source `69c56c5`,
+Elixir 1.20.0 and OTP 29. The package versions in
 the metadata still identify the previous releases. Use the source commit
 to reproduce these unreleased results.
 
@@ -38,7 +39,7 @@ two classes. The gate checks case identities and allowance categories.
 Tolerance remains a comparison convention, separate from decimal128
 conformance.
 
-**Native and derived evidence**
+## Native and derived evidence
 
 - The [799 observations](probes.tsv) replay the frozen 1.6 probes. They
   include controls and deliberately invalid inputs. The checker compares
@@ -62,7 +63,7 @@ conformance.
 | Rows | Evidence and remaining work |
 | --- | --- |
 | R01–06, R13, R19 | The [property editor tests](../../apps/boxic_dmn/test/document_test.exs) exercise authority, knowledge, owner and performance associations. XML access covers creation and inspection. Map the remaining mandatory properties in clauses 6–8 to their required presentations under §2.2.3. Schema validity alone cannot establish that coverage. |
-| R07–12 | [Namespace and cycle tests](../../apps/boxic_dmn/test/level_three_test.exs) and the comparison corpus cover local precedence, alias collisions, circular imports, decision cycles and unknown namespaces. |
+| R07–12 | [Namespace and cycle tests](../../apps/boxic_dmn/test/level_three_test.exs) and the comparison corpus cover local precedence, alias collisions, circular imports, decision cycles, imported type aliases, cyclic type rejection and qualified service outputs. |
 | R14–18 | Scalar and collection domains, strict stops across dependencies, lenient continuation, language overrides and redacted events have executable witnesses. |
 | R20–29 | Tests cover defaults, FIRST output selection and structured unary lists. [Lexical tests](../../apps/boxic_feel/test/names_test.exs) exercise scope, token boundaries, whitespace and escapes. [S-FEEL tests](../../apps/boxic_feel/test/simple_grammar_test.exs) group witnesses by §9.2 rules 1–38, including all nine interval delimiter pairs and negative fixtures. |
 | R30–36 | Arithmetic, projection, conversion and local dependency ordering have controls. Keep time equality and date-time instant comparisons distinct. Bare unbound names and missing required model inputs have different host behavior. Check those boundaries against Tables 50 and 54 and name resolution rules. |

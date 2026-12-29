@@ -16,7 +16,6 @@ The project follows Semantic Versioning. While the package is below version
 - Resolve local context dependencies, report cycles, preserve three-valued
   quantification and parse lists of unary tests without splitting strings.
 - Expand named built-in signatures, including intervals, sort and time.
-
 - Support named list arguments to count, sum, min, max and mean. Apply
   B-FEEL numeric filtering to named aggregate lists.
 - Bind omitted named function arguments to null and support multiple
