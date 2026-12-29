@@ -290,6 +290,10 @@ use `Boxic.DMN.encode_xml(model, target_version: "1.6")`.
 - multiple-output decision tables, output defaults, allowed output values, and
   rule annotations.
 
+For DMN 1.6, `Boxic.DMN.View.html/1` renders XML or an edited document tree
+as a standalone page containing partial diagrams, boxed logic and properties.
+See the [creation and presentation map](compatibility/level3/properties.md).
+
 ### Decision tables
 
 All standard hit policies are supported:

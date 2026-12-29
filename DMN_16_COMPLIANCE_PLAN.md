@@ -18,6 +18,7 @@ See the [Level 3 results and remaining obligations](compatibility/level3/README.
 for the current source, including the native probes, both TCK runs and the
 limitations of this evidence. The release assessment stays frozen at its
 original commit. The tests now check diagnostic events as well as values.
+The [presentation map](compatibility/level3/properties.md) connects the metamodel to the editor and renderer.
 The optional second review can run in parallel with further implementation.
 
 ## Original audit brief and historical observations

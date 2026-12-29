@@ -23,7 +23,10 @@ The source now resolves imports by namespace, checks constraints, applies
 ordered no-hit defaults, validates single-output clauses and supports
 strict and lenient diagnostics. See the [construct ledger](CONSTRUCT_CAPABILITY_LEDGER.md).
 The separate Document API exposes XML properties for editing. It checks the
-schema and does not guarantee semantic validity or graphical presentation.
+schema. View generates partial diagrams and boxed logic from the checked tree.
+Neither interface verifies semantic validity. A DMN 1.6 table dash matches
+the declared input values or, without them, non-null inputs (§10.3.2.10).
+DMN 1.5 retains its unrestricted dash when the domain is absent.
 
 ## Known limits in 0.4.1
 

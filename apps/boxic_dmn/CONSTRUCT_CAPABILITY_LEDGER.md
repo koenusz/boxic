@@ -20,7 +20,7 @@ it does not mean every legal combination is modeled.
 | conditional/filter/iterator expressions | valid | modeled | supported | modeled | restricted | boxed-expression and writer tests |
 | decision services | valid | modeled | supported | modeled | restricted | service/environment and writer tests |
 | descriptions/documentation | valid | not retained | semantically inert | blocked | blocked | `:serialization_fidelity_loss` |
-| decision-table annotations | valid | not retained | semantically inert | blocked | blocked | `:serialization_fidelity_loss` |
+| decision-table annotations | valid | modeled | semantically inert | modeled | restricted | `level_three_test.exs` |
 | DMNDI diagrams | valid | not retained | semantically inert | blocked | blocked | `:serialization_fidelity_loss` |
 | recognized pinned-TCK extensions | valid where schema permits | detected as fidelity loss | semantically inert | blocked | blocked | TCK evaluator profile plus `:serialization_fidelity_loss` |
 | other extension elements/vendor names | valid where schema permits | not admitted to bounded inspection | unsupported | blocked | blocked | `:unsupported_xml_name` |
@@ -31,7 +31,9 @@ it does not mean every legal combination is modeled.
 The separate `Boxic.DMN.Document` API creates and displays DMN 1.6 properties
 through an ordered XML tree. Its schema checks allow metadata and incomplete
 models outside this ledger. It omits comments and processing instructions
-and does not render diagrams. See `document_test.exs`.
+and exposes the retained content to `Boxic.DMN.View.html/1` for regenerated
+diagrams, boxed expressions and property display. See `document_test.exs`
+and `view_test.exs`.
 
 Writable rows are exercised by a native DMN 1.5 corpus that checks schema
 validity, deterministic second writes, normalized-model equivalence, and

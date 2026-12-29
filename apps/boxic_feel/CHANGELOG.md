@@ -11,6 +11,8 @@ The project follows Semantic Versioning. While the package is below version
   null. Use `error_mode: :strict` to stop on the first semantic error or
   `:lenient` to continue. Supply `:on_diagnostic` to receive events instead
   of logging them. Unknown evaluation options are rejected.
+- Compare times with explicit offsets by UTC value and preserve fractional
+  seconds when comparing times and date-times. Identity remains distinct.
 - Resolve names by token sequence and scope, including Unicode whitespace.
   Use `parse/2` when a name could also be an arithmetic expression.
 - Resolve local context dependencies, report cycles, preserve three-valued

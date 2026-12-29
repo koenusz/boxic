@@ -15,6 +15,12 @@ The project follows Semantic Versioning. While the package is below version
   references, and distinguish import cycles from decision cycles.
 - Enforce result constraints. Evaluate nested boxed expressions and limit
   FIRST output evaluation to the selected rule.
+- Render DMN 1.6 documents as standalone HTML with partial diagrams,
+  boxed logic and the full property tree.
+- Validate requirements across services and BKMs. Preserve annotations,
+  order boxed context dependencies and rank compound priority outputs.
+- Check table domains and apply result conversions to evaluated values.
+  Use precise temporal equality in 1.6 and retain 1.5 compatibility.
 - Reject prohibited single-output attributes when exporting DMN 1.6.
 - Add a schema-checked DMN 1.6 property tree and XML instance data mapping.
 - Return the declared default or null when no rules match a RULE ORDER

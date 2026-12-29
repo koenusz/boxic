@@ -1,0 +1,62 @@
+# DMN 1.6 creation and presentation map
+
+[DMN 1.6 §2.2](https://www.omg.org/spec/DMN/1.6/PDF) applies to every
+level. This map separates property access, presentation and execution.
+
+## How to create and inspect values
+
+Use [Document.element/3](../../apps/boxic_dmn/lib/boxic/dmn/document.ex)
+for elements, ordered attributes and text children. For associations, add
+the reference child with its href. Use the same structure at each nesting
+level. Read existing values through the public tree fields, change the
+tree and call Document.render/1 to validate and serialize the result.
+[Document tests](../../apps/boxic_dmn/test/document_test.exs) build a model
+with business context and authority associations this way.
+
+[View.html/1](../../apps/boxic_dmn/lib/boxic/dmn/view.ex) accepts the same
+tree or XML. The Model properties disclosure includes the complete
+serialized tree, including explicit attributes without graphical notation.
+Schema defaults omitted in the XML stay implicit. The editor checks the
+packaged 1.6 schema. Semantic validation of the executable subset is a
+separate operation.
+
+| Specification | Values and associations | Presentation |
+| --- | --- | --- |
+| Tables 1–2 and §§6.2.1–6 | Decisions, inputs, knowledge, requirements, artifacts and services | [Requirements](../../apps/boxic_dmn/lib/boxic/dmn/view/requirements.ex) generates partial diagrams, requirement arrows and service views. The optional collection marker is omitted throughout. |
+| Tables 3–7 | Identifiers, names, descriptions, definitions, language and namespace declarations, imports and element collections | Property tree and document heading. Names appear in shapes unless a diagram label overrides them. |
+| Tables 8–10 | Association endpoints, direction, group name, annotation content and format | Directional association, dashed group and text annotation. The tree exposes format and references. |
+| Tables 11–14 | Decision variable, logic, requirements, question, answers, owners, organizational units and performance indicators | Decision shape, incoming requirements and named logic box. Business context and references appear in properties. |
+| Tables 15–19 | Invocables, parameters, body, service membership, input variables, source and owner | Invocable shapes, boxed function, expanded service with separate output and internal decisions, collapsed references, input and knowledge source shapes. |
+| Tables 20–22 | Required decisions, inputs, knowledge and authority | Solid filled, dashed open and dashed circular arrowheads respectively. Foreign targets appear as unresolved references. |
+| Tables 23–24 | Extensions and extension attributes | Properties where admitted by the schema and XML parser. No vendor semantics are inferred. |
+| Tables 25–28 | Unary tests, item definitions, components, collections, constraints, function signatures and information items | Properties, expression cells, parameter names and table domains. |
+| Tables 29–31 | Literal text and language, callee, parameter and binding expression | [Logic](../../apps/boxic_dmn/lib/boxic/dmn/view/logic.ex) displays literal cells and invocation grids. Language and type references are in properties. |
+| Tables 32–37 | Policy, aggregation, clauses, allowed values, defaults, rules and annotations | Horizontal table with inputs first, output components, annotations, numbered rows, policy symbol, aggregation marker and underlined defaults. |
+| §§10.2 and 10.5 | Nested expressions, context variables and result, relations, lists, functions, conditional branches, filters, iterators and quantified expressions | Recursive grids with a name box for the top-level logic. |
+
+## Checks and boundaries
+
+[View tests](../../apps/boxic_dmn/test/view_test.exs) check labels, escaping,
+connections, membership, table headings, defaults and annotations. The
+[composition matrix](../../apps/boxic_dmn/test/boxed_matrix_test.exs)
+checks 84 nested combinations. The [document check](../../scripts/check_level3_documents.exs)
+compares all 160 converted property trees and exercises HTML generation.
+
+Layout is generated using the first diagram's label overrides. Original
+geometry, diagrams in other documents and multiple authored layouts are
+outside this view. The checks exercise examples of each mechanism. They
+do not establish that every valid attribute combination has a correct
+visual representation. The mapping is independent of the normalized
+[executable writer's limits](../../apps/boxic_dmn/CONSTRUCT_CAPABILITY_LEDGER.md).
+
+## Interpretation of overlapping provisions
+
+- Boxed and textual contexts follow the acyclic dependency order in
+  §10.3.2.11.1. A local cycle produces a diagnostic. Recursion through
+  the name of a BKM is a separate function call.
+- §8.2.11 describes compound output ordering while §10.3.2.10 limits
+  OUTPUT ORDER to single outputs. Boxic supports the single-output case
+  and treats compound OUTPUT ORDER as an extension. Compound PRIORITY
+  compares ranked columns from left to right.
+- The [results](README.md) identify two inherited 1.5 time expectations
+  that differ under the 1.6 decimal-seconds interpretation.

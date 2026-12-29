@@ -150,6 +150,17 @@ DMN 1.6 properties, including metadata outside the executable model.
 `Boxic.DMN.XMLData.context/2` converts XML instance data into a FEEL
 context using caller-supplied types. Neither API fetches remote schemas.
 
+Pass a 1.6 XML binary or edited tree to `Boxic.DMN.View.html/1` for a
+standalone page with partial decision requirements diagrams, boxed logic
+and the serialized properties. Layout is generated. The first diagram
+supplies label overrides and foreign references stay unresolved.
+
+```elixir
+{:ok, document} = Boxic.DMN.Document.read(File.read!("decision.dmn"))
+{:ok, html} = Boxic.DMN.View.html(document)
+File.write!("decision.html", html)
+```
+
 ## Compatibility
 
 Boxic supports DMN 1.5 and selected DMN 1.6 features. Against the vendored official DMN Technology
