@@ -1,6 +1,15 @@
 defmodule Boxic.FEEL.Types do
   @moduledoc false
-  alias Boxic.FEEL.{Diagnostics, Duration, Function, Range}
+  alias Boxic.FEEL.{
+    BFEEL,
+    BuiltinTypes,
+    Builtins,
+    Diagnostics,
+    Duration,
+    ExternalFunctions,
+    Function,
+    Range
+  }
 
   @primitives ~w(Any Null string number boolean date time date_time year_month day_time)
   @aliases %{
@@ -197,13 +206,8 @@ defmodule Boxic.FEEL.Types do
 
   defp accepts?({:external_function, _}, {:function, _, _}, _), do: true
 
-  defp accepts?({:builtin, name}, {:function, _, _} = target, context) do
-    case builtin_type(name) do
-      :unknown -> false
-      {:overloads, signatures} -> Enum.any?(signatures, &conforms?(&1, target, context))
-      signature -> conforms?(signature, target, context)
-    end
-  end
+  defp accepts?({:builtin, _} = fun, {:function, _, _} = target, context),
+    do: conforms?(fun, target, context)
 
   defp accepts?(value, type, _) when is_binary(type), do: primitive(value) == type
   defp accepts?(_, _, _), do: false
@@ -229,130 +233,243 @@ defmodule Boxic.FEEL.Types do
     end
   end
 
-  # Inspect the body without invoking it. In particular, type tests must never
-  # execute registered host functions or evaluate an unselected branch.
-  defp builtin_type("string_length"), do: {:function, ["string"], "number"}
-
-  defp builtin_type(name) when name in ~w(upper_case lower_case),
-    do: {:function, ["string"], "string"}
-
-  defp builtin_type(name) when name in ~w(contains starts_with ends_with),
-    do: {:function, ["string", "string"], "boolean"}
-
-  defp builtin_type(name) when name in ~w(substring_before substring_after),
-    do: {:function, ["string", "string"], "string"}
-
-  defp builtin_type(name) when name in ~w(sqrt exp log), do: {:function, ["number"], "number"}
-  defp builtin_type(name) when name in ~w(odd even), do: {:function, ["number"], "boolean"}
-  defp builtin_type("modulo"), do: {:function, ["number", "number"], "number"}
-  defp builtin_type("count"), do: {:function, [{:list, "Any"}], "number"}
-
-  defp builtin_type(name) when name in ~w(sum product mean median stddev),
-    do: {:function, [{:list, "number"}], "number"}
-
-  defp builtin_type("abs"),
-    do: {:overloads, for(t <- ~w(number day_time year_month), do: {:function, [t], t})}
-
-  defp builtin_type("today"), do: {:function, [], "date"}
-  defp builtin_type("now"), do: {:function, [], "date_time"}
-  defp builtin_type("string"), do: {:function, ["Any"], "string"}
-  defp builtin_type("is"), do: {:function, ["Any", "Any"], "boolean"}
-  defp builtin_type("split"), do: {:function, ["string", "string"], {:list, "string"}}
-  defp builtin_type("list_contains"), do: {:function, [{:list, "Any"}, "Any"], "boolean"}
-  defp builtin_type("index_of"), do: {:function, [{:list, "Any"}, "Any"], {:list, "number"}}
-
-  defp builtin_type(name) when name in ~w(all any),
-    do: {:function, [{:list, "boolean"}], "boolean"}
-
-  defp builtin_type(name)
-       when name in ~w(decimal round_up round_down round_half_up round_half_down),
-       do: {:function, ["number", "number"], "number"}
-
-  defp builtin_type(name) when name in ~w(floor ceiling),
-    do:
-      {:overloads,
-       [{:function, ["number"], "number"}, {:function, ["number", "number"], "number"}]}
-
-  defp builtin_type(name) when name in ~w(day_of_year day_of_week month_of_year week_of_year) do
-    result = if name in ~w(day_of_year week_of_year), do: "number", else: "string"
-    {:overloads, for(t <- ~w(date date_time), do: {:function, [t], result})}
-  end
-
-  defp builtin_type(_), do: :unknown
-
+  # Infer signatures without executing the body, including either branch of
+  # an if and registered host functions. Keep the lexical scope on nested calls.
   defp infer({:call, callee, args}, bindings) do
-    case infer(callee, bindings) do
-      {:overloads, signatures} ->
+    case callable(callee, bindings) do
+      {:builtin, name} ->
+        with {:ok, ordered} <- Builtins.normalize_args(name, args) do
+          actual = Enum.map(ordered, &infer(&1, bindings))
+          builtin_result(name, ordered, actual, bindings.closure)
+        else
+          _ -> :unknown
+        end
+
+      {:function, params, type} ->
         actual = Enum.map(args, &infer(&1, bindings))
-
-        Enum.find_value(signatures, :unknown, fn {:function, params, result} ->
-          if arguments?(actual, params, bindings.closure), do: result
-        end)
-
-      {:function, params, type} when length(params) == length(args) ->
-        type
+        if arguments?(actual, params, bindings.closure), do: type, else: :unknown
 
       _ ->
         :unknown
     end
   end
 
+  defp infer({:function, params, body}, bindings) do
+    local =
+      Enum.map(params, fn {key, type} -> {key, resolve(type || "Any", bindings.closure)} end)
+
+    {:function, Enum.map(local, &elem(&1, 1)), infer(body, Map.merge(bindings, Map.new(local)))}
+  end
+
   defp infer({:unary, :negate, expr}, bindings), do: infer(expr, bindings)
   defp infer({:unary, :not, _}, _), do: "boolean"
-
-  defp infer({:literal, value}, _), do: primitive(value)
+  defp infer({:literal, value}, _), do: value_type(value)
+  defp infer(nil, _), do: "Null"
 
   defp infer({:identifier, key}, bindings) do
     Map.get_lazy(bindings, key, fn ->
       case Map.fetch(bindings.closure, key) do
-        {:ok, {:builtin, name}} -> builtin_type(name)
-        {:ok, value} -> primitive(value)
-        :error -> builtin_type(key)
+        {:ok, value} ->
+          value_type(value)
+
+        :error ->
+          case Builtins.resolve(key) do
+            {:ok, nil} -> :unknown
+            {:ok, fun} -> fun
+          end
       end
     end)
   end
 
-  defp infer({:if, _, yes, no}, bindings) do
-    case {infer(yes, bindings), infer(no, bindings)} do
-      {t, t} -> t
-      {"Null", t} -> t
-      {t, "Null"} -> t
-      _ -> "Any"
-    end
-  end
+  defp infer({:if, _, yes, no}, bindings),
+    do: BuiltinTypes.common([infer(yes, bindings), infer(no, bindings)])
 
-  defp infer({:path, expr, key}, bindings) do
+  defp infer({:path, expr, key}, bindings),
+    do: property(infer(expr, bindings), key, bindings.closure)
+
+  defp infer({:descendant, expr, key}, bindings) do
     case infer(expr, bindings) do
-      {:context, fields} -> Map.get(fields, key, :unknown)
+      {:context, _} = source -> {:list, BuiltinTypes.common(descendants(source, key))}
       _ -> :unknown
     end
   end
 
-  defp infer({:range, _, _, first, _}, bindings), do: {:range, infer(first, bindings)}
-  defp infer({:instance_of, _, _}, _), do: "boolean"
+  defp infer({:filter, source, predicate}, bindings) do
+    item = element(infer(source, bindings))
 
-  defp infer({:context, entries}, bindings),
-    do: {:context, Map.new(entries, fn {key, expr} -> {key, infer(expr, bindings)} end)}
+    fields =
+      case item do
+        {:context, fields} -> fields
+        _ -> %{}
+      end
 
-  defp infer({:list, items}, bindings) do
-    case Enum.uniq(Enum.map(items, &infer(&1, bindings))) do
-      [] -> {:list, "Null"}
-      [type] -> {:list, type}
-      _ -> {:list, "Any"}
+    scope = bindings |> Map.merge(fields) |> Map.put("item", item)
+
+    case infer(predicate, scope) do
+      "number" -> item
+      "boolean" -> {:list, item}
+      _ -> :unknown
     end
   end
+
+  defp infer({:range, _, _, first, last}, bindings),
+    do: {:range, BuiltinTypes.common([infer(first, bindings), infer(last, bindings)])}
+
+  defp infer({:unary_test, _, expr}, bindings), do: {:range, infer(expr, bindings)}
+  defp infer({:sequence, first, _}, bindings), do: {:list, infer(first, bindings)}
+  defp infer({:quantifier, _, _, _, _}, _), do: "boolean"
+  defp infer({:between, _, _, _}, _), do: "boolean"
+  defp infer({:in, _, _}, _), do: "boolean"
+  defp infer({:instance_of, _, _}, _), do: "boolean"
+
+  defp infer({:for, key, source, body}, bindings),
+    do: infer({:for, [{key, source}], body}, bindings)
+
+  defp infer({:for, iterations, body}, bindings) do
+    scope =
+      Enum.reduce(iterations, bindings, fn {name, source}, scope ->
+        Map.put(scope, name, element(infer(source, scope)))
+      end)
+
+    {:list, infer(body, scope)}
+  end
+
+  defp infer({:context, entries}, bindings) do
+    fields =
+      Enum.reduce(entries, %{}, fn {key, expr}, fields ->
+        Map.put(fields, key, infer(expr, Map.merge(bindings, fields)))
+      end)
+
+    {:context, fields}
+  end
+
+  defp infer({:list, items}, bindings),
+    do: {:list, BuiltinTypes.common(Enum.map(items, &infer(&1, bindings)))}
 
   defp infer({:binary, op, _, _}, _) when op in [:eq, :neq, :lt, :gt, :lte, :gte, :and, :or],
     do: "boolean"
 
-  defp infer({:binary, _, a, b}, bindings) do
-    case {infer(a, bindings), infer(b, bindings)} do
-      {type, type} when type in ["string", "number"] -> type
+  defp infer({:binary, op, a, b}, bindings) do
+    arithmetic(op, infer(a, bindings), infer(b, bindings), BFEEL.enabled?(bindings.closure))
+  end
+
+  defp infer(_, _), do: :unknown
+
+  defp callable({:identifier, name} = expr, bindings) do
+    case ExternalFunctions.resolve(bindings.closure, name) do
+      {:ok, fun} -> fun
+      :error -> infer(expr, bindings)
+    end
+  end
+
+  defp callable(expr, bindings), do: infer(expr, bindings)
+
+  defp builtin_result("duration", [{:literal, text}], _, _) when is_binary(text) do
+    case Duration.parse_iso8601(text) do
+      {:ok, value} -> primitive(value)
       _ -> :unknown
     end
   end
 
-  defp infer(_, _), do: :unknown
+  defp builtin_result("get_value", [_, {:literal, key}], [{:context, fields}, _], _)
+       when is_binary(key),
+       do: Map.get(fields, key, :unknown)
+
+  defp builtin_result("context_put", [_, {:literal, key}, _], [{:context, fields}, _, type], _)
+       when is_binary(key),
+       do: {:context, Map.put(fields, key, type)}
+
+  defp builtin_result(name, _, actual, context) do
+    BuiltinTypes.signatures(name, actual)
+    |> Enum.find_value(:unknown, fn {params, result} ->
+      if arguments?(actual, params, context), do: result
+    end)
+  end
+
+  defp value_type({:builtin, _} = fun), do: fun
+
+  defp value_type(%Function{} = fun),
+    do: infer({:function, fun.params, fun.body}, %{closure: fun.closure})
+
+  defp value_type(%Range{} = r),
+    do: {:range, BuiltinTypes.common([primitive(r.start), primitive(r.end)])}
+
+  defp value_type(value) when is_non_struct_map(value),
+    do: {:context, Map.new(value, fn {key, v} -> {key, value_type(v)} end)}
+
+  defp value_type(value) when is_list(value),
+    do: {:list, BuiltinTypes.common(Enum.map(value, &value_type/1))}
+
+  defp value_type(value), do: primitive(value)
+
+  defp element({:list, inner}), do: inner
+  defp element(other), do: other
+
+  defp property({:named, item}, key, c) do
+    seen = Map.get(c, {__MODULE__, :properties}, MapSet.new())
+
+    if MapSet.member?(seen, item) do
+      :unknown
+    else
+      property(
+        expand(item, c, []),
+        key,
+        Map.put(c, {__MODULE__, :properties}, MapSet.put(seen, item))
+      )
+    end
+  end
+
+  defp property({:context, fields}, key, _), do: Map.get(fields, key, :unknown)
+  defp property({:list, t}, key, c), do: {:list, property(t, key, c)}
+  defp property({:range, t}, key, _) when key in ~w(start end), do: t
+  defp property({:range, _}, key, _) when key in ["start included", "end included"], do: "boolean"
+
+  defp property(t, key, _)
+       when t in ~w(date date_time) and key in ~w(year month day weekday value), do: "number"
+
+  defp property(t, key, _) when t in ~w(time date_time) and key in ~w(hour minute second value),
+    do: "number"
+
+  defp property(t, "time offset", _) when t in ~w(time date_time), do: "day_time"
+  defp property(t, "timezone", _) when t in ~w(time date_time), do: "string"
+  defp property("year_month", key, _) when key in ~w(years months value), do: "number"
+  defp property("day_time", key, _) when key in ~w(days hours minutes seconds value), do: "number"
+  defp property(_, _, _), do: :unknown
+
+  defp descendants({:context, fields}, key) do
+    Enum.flat_map(fields, fn {k, t} ->
+      if k == key, do: [t | descendants(t, key)], else: descendants(t, key)
+    end)
+  end
+
+  defp descendants({:list, t}, key), do: descendants(t, key)
+  defp descendants(_, _), do: []
+
+  @durations ~w(day_time year_month)
+  defp arithmetic(_, "number", "number", _), do: "number"
+  defp arithmetic(:plus, "string", "string", _), do: "string"
+
+  defp arithmetic(op, l, r, true) when op in [:plus, :minus] and (l == "string" or r == "string"),
+    do: "string"
+
+  defp arithmetic(:minus, l, r, _) when l in ~w(date date_time) and r in ~w(date date_time),
+    do: "day_time"
+
+  defp arithmetic(:minus, "time", "time", _), do: "day_time"
+  defp arithmetic(:div, t, t, _) when t in @durations, do: "number"
+  defp arithmetic(op, t, t, _) when op in [:plus, :minus] and t in @durations, do: t
+  defp arithmetic(op, t, "number", _) when op in [:mul, :div] and t in @durations, do: t
+  defp arithmetic(:mul, "number", t, _) when t in @durations, do: t
+
+  defp arithmetic(op, t, d, _)
+       when op in [:plus, :minus] and t in ~w(date date_time) and d in @durations, do: t
+
+  defp arithmetic(op, "time", "day_time", _) when op in [:plus, :minus], do: "time"
+
+  defp arithmetic(:plus, d, t, b) when d in @durations and t in ~w(time date date_time),
+    do: arithmetic(:plus, t, d, b)
+
+  defp arithmetic(_, _, _, _), do: :unknown
 
   defp arguments?(expected, actual, context),
     do:
@@ -383,6 +500,12 @@ defmodule Boxic.FEEL.Types do
 
   defp conforms?({:context, s}, {:context, t}, c),
     do: Enum.all?(t, fn {k, v} -> Map.has_key?(s, k) and conforms?(s[k], v, c) end)
+
+  defp conforms?({:builtin, name}, {:function, args, output}, context) do
+    Enum.any?(BuiltinTypes.signatures(name, args), fn {params, result} ->
+      arguments?(args, params, context) and conforms?(result, output, context)
+    end)
+  end
 
   defp conforms?({:function, a, s}, {:function, b, t}, c),
     do: arguments?(b, a, c) and conforms?(s, t, c)
