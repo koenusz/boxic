@@ -178,22 +178,10 @@ defmodule Boxic.DMN.DecisionTable do
   defp evaluate_unary_tests(text, value, context) do
     {text, context} = FEEL.normalize_names(text, context)
 
-    text
-    |> split_unary_tests()
-    |> Enum.reduce_while({:ok, false}, fn test, {:ok, false} ->
-      case Boxic.FEEL.evaluate_unary_test(test, value, context) do
-        {:ok, true} -> {:halt, {:ok, true}}
-        {:ok, false} -> {:cont, {:ok, false}}
-        # A test that cannot be decided for the input (null) does not satisfy the entry.
-        {:ok, nil} -> {:cont, {:ok, false}}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
-  end
-
-  defp split_unary_tests(text) do
-    Regex.split(~r/,(?=(?:[^"]*"[^"]*")*[^"]*$)/, text, trim: true)
-    |> Enum.map(&String.trim/1)
+    case Boxic.FEEL.evaluate_unary_test(text, value, context) do
+      {:ok, result} -> {:ok, result == true}
+      error -> error
+    end
   end
 
   defp evaluate_rule_outputs(rule, outputs, context) do

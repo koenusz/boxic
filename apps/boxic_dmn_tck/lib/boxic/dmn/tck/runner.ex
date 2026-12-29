@@ -95,12 +95,26 @@ defmodule Boxic.DMN.TCK.Runner do
 
   defp evaluate(test_case, model_result) do
     with {:ok, model} <- model_result do
+      inputs =
+        Enum.reduce(test_case.inputs, %{}, fn
+          {{namespace, name}, value}, acc ->
+            if test_case.metadata[:case_type] == "decisionService" or
+                 namespace == model.definitions.namespace do
+              Map.put(acc, Boxic.DMN.Imports.name(model, namespace <> "#", name), value)
+            else
+              Map.update(acc, namespace, %{name => value}, &Map.put(&1, name, value))
+            end
+
+          {name, value}, acc ->
+            Map.put(acc, name, value)
+        end)
+
       case test_case.metadata[:case_type] do
         "decisionService" ->
           case Boxic.DMN.evaluate_service(
                  model,
                  test_case.metadata[:invocable_name],
-                 test_case.inputs
+                 inputs
                ) do
             {:ok, value} when is_map(value) ->
               {:ok, Map.get(value, test_case.decision_name, value)}
@@ -110,10 +124,19 @@ defmodule Boxic.DMN.TCK.Runner do
           end
 
         "bkm" ->
-          Boxic.DMN.evaluate_bkm(model, test_case.metadata[:invocable_name], test_case.inputs)
+          Boxic.DMN.evaluate_bkm(model, test_case.metadata[:invocable_name], inputs)
 
         _decision ->
-          Boxic.DMN.evaluate(model, test_case.decision_name, test_case.inputs)
+          name =
+            case test_case.metadata[:result_namespace] do
+              nil ->
+                test_case.decision_name
+
+              namespace ->
+                Boxic.DMN.Imports.name(model, namespace <> "#", test_case.decision_name)
+            end
+
+          Boxic.DMN.evaluate(model, name, inputs)
       end
     end
   end

@@ -500,6 +500,9 @@ defmodule Boxic.DMN.Validator do
     end
   end
 
+  defp validate_unique_names(%{scopes: scopes}) when map_size(scopes) > 0,
+    do: Enum.flat_map(Map.values(scopes), &validate_unique_names/1)
+
   defp validate_unique_names(model) do
     (Map.values(model.input_data) ++ Map.values(model.decisions) ++ Map.values(model.bkms))
     |> Enum.reject(&is_nil(&1.name))

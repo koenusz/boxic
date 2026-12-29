@@ -17,7 +17,38 @@ defmodule Boxic.DMN.Imports do
           {:lossy, losses} -> {:lossy, losses ++ [loss]}
         end
 
-      %{merged | serialization_fidelity: fidelity}
+      scopes = Map.new([model | imported_models], &{&1.definitions.namespace, &1})
+      %{merged | serialization_fidelity: fidelity, scopes: scopes}
+    end
+  end
+
+  def scope(model, href) do
+    case String.split(href, "#", parts: 2) do
+      [namespace, _] when namespace != model.definitions.namespace ->
+        case Map.fetch(model.scopes, namespace) do
+          {:ok, source} ->
+            others = model.scopes |> Map.delete(namespace) |> Map.values()
+            %{merge_imported_models(source, others) | scopes: model.scopes}
+
+          :error ->
+            model
+        end
+
+      _ ->
+        model
+    end
+  end
+
+  def name(model, href, name) do
+    case String.split(href, "#", parts: 2) do
+      [namespace, _] when namespace != model.definitions.namespace ->
+        case model.imports[namespace] do
+          %{name: prefix} when prefix not in [nil, ""] -> prefix <> "." <> name
+          _ -> name
+        end
+
+      _ ->
+        name
     end
   end
 
@@ -27,7 +58,7 @@ defmodule Boxic.DMN.Imports do
 
       %Model{
         result
-        | imports: Map.merge(result.imports, imported.imports),
+        | imports: Map.merge(imported.imports, result.imports),
           decisions:
             merge_qualified(result.decisions, imported.decisions, namespace, &qualify_node/2),
           input_data:
@@ -56,7 +87,13 @@ defmodule Boxic.DMN.Imports do
 
   defp imported_closure(model, candidates) do
     available = Map.new(candidates, &{&1.definitions.namespace, &1})
-    collect_imports(Map.keys(model.imports), available, %{}, [])
+
+    collect_imports(
+      Map.keys(model.imports),
+      available,
+      %{model.definitions.namespace => true},
+      []
+    )
   end
 
   defp collect_imports([], _available, _seen, result), do: Enum.reverse(result)

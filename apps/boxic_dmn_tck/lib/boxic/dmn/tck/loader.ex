@@ -136,7 +136,14 @@ defmodule Boxic.DMN.TCK.Loader do
       xpath(case_node, "./*[local-name()='inputNode']")
       |> Enum.reduce(%{}, fn input_node, acc ->
         name = xpath_string(input_node, "./@name") || raise("TCK inputNode has no name")
-        Map.put(acc, name, parse_container(input_node))
+
+        key =
+          case xpath_string(input_node, "./@namespace") do
+            nil -> name
+            namespace -> {namespace, name}
+          end
+
+        Map.put(acc, key, parse_container(input_node))
       end)
 
     Enum.map(result_nodes, fn result_node ->
@@ -167,6 +174,7 @@ defmodule Boxic.DMN.TCK.Loader do
           compliance_level: compliance_level(case_file, root),
           description: xpath_string(case_node, "./*[local-name()='description']/text()"),
           model_relative_path: model_name,
+          result_namespace: xpath_string(result_node, "./@namespace"),
           result_type: xpath_string(result_node, "./@type"),
           invocable_name: xpath_string(case_node, "./@invocableName"),
           case_type: xpath_string(case_node, "./@type"),

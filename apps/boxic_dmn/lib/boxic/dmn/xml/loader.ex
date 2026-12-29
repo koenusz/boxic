@@ -113,7 +113,7 @@ defmodule Boxic.DMN.XML.Loader do
 
     with {:ok, model} <- load_source_file(expanded_path),
          {:ok, imported_models} <-
-           resolve_file_imports(model, expanded_path, import_root, MapSet.new([expanded_path])),
+           resolve_file_imports(model, expanded_path, import_root, %{expanded_path => model}),
          merged = Imports.merge(model, imported_models),
          :ok <- validate_model(merged) do
       {:ok, merged}
@@ -135,7 +135,7 @@ defmodule Boxic.DMN.XML.Loader do
   def load_xml(xml, opts) when is_binary(xml) and is_list(opts) do
     with {:ok, model} <- load_source_xml(xml),
          {:ok, imported_models} <-
-           resolve_explicit_imports(model, opts, MapSet.new([model.definitions.namespace])),
+           resolve_explicit_imports(model, opts, %{model.definitions.namespace => model}),
          merged = Imports.merge(model, imported_models),
          :ok <- validate_model(merged) do
       {:ok, merged}
@@ -160,17 +160,18 @@ defmodule Boxic.DMN.XML.Loader do
     |> Enum.reduce_while({:ok, []}, fn import, {:ok, models} ->
       with :ok <- validate_import_type(import, model),
            {:ok, imported_path} <- local_import_path(import, importing_path, import_root, model),
-           :ok <- reject_import_cycle(imported_path, active_paths, model),
-           {:ok, imported} <- load_source_file(imported_path),
-           :ok <- validate_import_namespace(import, imported, model),
-           {:ok, transitive} <-
-             resolve_file_imports(
-               imported,
+           {:ok, additions} <-
+             resolve_edge(
+               import,
+               model,
                imported_path,
-               import_root,
-               MapSet.put(active_paths, imported_path)
+               active_paths,
+               fn -> load_source_file(imported_path) end,
+               fn imported, active ->
+                 resolve_file_imports(imported, imported_path, import_root, active)
+               end
              ) do
-        {:cont, {:ok, models ++ [imported | transitive]}}
+        {:cont, {:ok, models ++ additions}}
       else
         {:error, _diagnostics} = error -> {:halt, error}
       end
@@ -185,17 +186,19 @@ defmodule Boxic.DMN.XML.Loader do
     |> Map.values()
     |> Enum.reduce_while({:ok, []}, fn import, {:ok, models} ->
       with :ok <- validate_import_type(import, model),
-           :ok <- reject_namespace_cycle(import.namespace, active_namespaces, model),
-           {:ok, source} <- explicit_import_source(import, imports, resolver, model),
-           {:ok, imported} <- normalize_import_source(source, model, import),
-           :ok <- validate_import_namespace(import, imported, model),
-           {:ok, transitive} <-
-             resolve_explicit_imports(
-               imported,
-               opts,
-               MapSet.put(active_namespaces, import.namespace)
+           {:ok, additions} <-
+             resolve_edge(
+               import,
+               model,
+               import.namespace,
+               active_namespaces,
+               fn ->
+                 with {:ok, source} <- explicit_import_source(import, imports, resolver, model),
+                      do: normalize_import_source(source, model, import)
+               end,
+               fn imported, active -> resolve_explicit_imports(imported, opts, active) end
              ) do
-        {:cont, {:ok, models ++ [imported | transitive]}}
+        {:cont, {:ok, models ++ additions}}
       else
         {:error, _diagnostics} = error -> {:halt, error}
       end
@@ -258,22 +261,19 @@ defmodule Boxic.DMN.XML.Loader do
     )
   end
 
-  defp reject_namespace_cycle(namespace, active_namespaces, model) do
-    if MapSet.member?(active_namespaces, namespace) do
-      {:error,
-       [
-         %Diagnostic{
-           code: :import_cycle,
-           category: :import,
-           path: [:imports, namespace],
-           message: "The declared import graph contains a namespace cycle.",
-           specification: Compatibility.specification(model.source_profile),
-           source_profile: model.source_profile,
-           details: %{namespace: namespace}
-         }
-       ]}
-    else
-      :ok
+  # An import may refer back to a document already on this path. Check its
+  # identity and stop traversing the edge. Decision cycles are checked at execution.
+  defp resolve_edge(import, parent, key, active, load, descend) do
+    case Map.fetch(active, key) do
+      {:ok, existing} ->
+        with :ok <- validate_import_namespace(import, existing, parent), do: {:ok, []}
+
+      :error ->
+        with {:ok, imported} <- load.(),
+             :ok <- validate_import_namespace(import, imported, parent),
+             {:ok, nested} <- descend.(imported, Map.put(active, key, imported)) do
+          {:ok, [imported | nested]}
+        end
     end
   end
 
@@ -327,25 +327,6 @@ defmodule Boxic.DMN.XML.Loader do
         else
           {:ok, candidate}
         end
-    end
-  end
-
-  defp reject_import_cycle(path, active_paths, model) do
-    if MapSet.member?(active_paths, path) do
-      {:error,
-       [
-         %Diagnostic{
-           code: :import_cycle,
-           category: :import,
-           path: [:imports],
-           message: "The declared import graph contains a cycle.",
-           specification: Compatibility.specification(model.source_profile),
-           source_profile: model.source_profile,
-           details: %{path: path}
-         }
-       ]}
-    else
-      :ok
     end
   end
 

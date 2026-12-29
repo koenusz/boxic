@@ -29,6 +29,7 @@ defmodule Boxic.DMN.Model do
     :definitions,
     :source_profile,
     imports: %{},
+    scopes: %{},
     decisions: %{},
     input_data: %{},
     bkms: %{},
@@ -45,6 +46,7 @@ defmodule Boxic.DMN.Model do
   @type t :: %__MODULE__{
           definitions: Definitions.t(),
           source_profile: Boxic.DMN.Compatibility.source_profile() | nil,
+          scopes: %{optional(String.t()) => t()},
           imports: %{optional(String.t()) => Boxic.DMN.Model.Import.t()},
           decisions: %{optional(String.t()) => Boxic.DMN.Model.Decision.t()},
           input_data: %{optional(String.t()) => Boxic.DMN.Model.InputData.t()},
@@ -274,7 +276,7 @@ defmodule Boxic.DMN.Model.ItemDefinition do
   Normalized DMN item definition with recursive components.
 
   `type_constraint` holds the DMN 1.5 `typeConstraint` unary tests, which replace the
-  deprecated `allowed_values`. Both are retained as text; neither is enforced yet.
+  deprecated `allowed_values`. Both are checked when binding typed values.
   """
   defstruct [
     :id,

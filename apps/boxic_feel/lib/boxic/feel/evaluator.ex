@@ -21,37 +21,45 @@ defmodule Boxic.FEEL.Evaluator do
     if BFEEL.enabled?(context), do: BFEEL.boolean_result(result), else: result
   end
 
-  defp run_unary_test(test_expression, value, context) do
-    trimmed = String.trim(test_expression)
-
-    cond do
-      trimmed == "-" ->
-        {:ok, true}
-
-      String.starts_with?(trimmed, "not(") and String.ends_with?(trimmed, ")") ->
-        inner = trimmed |> String.slice(4, String.length(trimmed) - 5)
-
-        with {:ok, matches?} <- evaluate_unary_test(inner, value, context),
-             do: {:ok, feel_not(matches?)}
-
-      comparator_unary_test?(trimmed) ->
-        eval_comparator_unary_test(trimmed, value, context)
-
-      range_unary_test?(trimmed) ->
-        with {:ok, range_value} <- Boxic.FEEL.evaluate(trimmed, context),
-             true <- match?(%Range{}, range_value) do
-          {:ok, range_contains?(range_value, value)}
-        else
-          false -> {:error, error(:type_error, "range unary test expected a range")}
-          {:error, %Error{} = e} -> {:error, e}
-        end
-
-      true ->
-        with {:ok, expected} <- Boxic.FEEL.evaluate(trimmed, context) do
-          {:ok, membership_result(value, expected)}
-        end
+  defp run_unary_test(expression, value, context) do
+    with {:ok, tokens} <- Boxic.FEEL.Tokenizer.tokenize(expression),
+         {:ok, entry} <- Boxic.FEEL.Parser.parse_entry(tokens) do
+      match_entry(entry, value, context)
     end
   end
+
+  defp match_entry(:wildcard, _, _), do: {:ok, true}
+
+  defp match_entry({kind, tests}, value, context) do
+    result =
+      Enum.reduce_while(tests, {:ok, false}, fn test, {:ok, previous} ->
+        case match_test(test, value, context) do
+          {:ok, true} -> {:halt, {:ok, true}}
+          {:ok, other} -> {:cont, {:ok, feel_or(previous, other)}}
+          error -> {:halt, error}
+        end
+      end)
+
+    with {:ok, matched} <- result do
+      matched = if BFEEL.enabled?(context) and is_nil(matched), do: false, else: matched
+      {:ok, if(kind == :negative, do: feel_not(matched), else: matched)}
+    end
+  end
+
+  defp match_test(test, value, context) do
+    if placeholder?(test) do
+      with {:ok, result} <- eval(test, Map.put(context, "?", value)) do
+        {:ok, if(is_boolean(result), do: result)}
+      end
+    else
+      evaluate_in(value, test, context)
+    end
+  end
+
+  defp placeholder?({:identifier, "?"}), do: true
+  defp placeholder?(node) when is_tuple(node), do: placeholder?(Tuple.to_list(node))
+  defp placeholder?(nodes) when is_list(nodes), do: Enum.any?(nodes, &placeholder?/1)
+  defp placeholder?(_), do: false
 
   def eval({:literal, value}, _context), do: {:ok, value}
 
@@ -1154,23 +1162,6 @@ defmodule Boxic.FEEL.Evaluator do
     if decimal_equal?(value, decimal_new(integer)), do: {:ok, integer}, else: :error
   rescue
     _ -> :error
-  end
-
-  defp comparator_unary_test?(expression) do
-    Regex.match?(~r/^(<=|>=|<|>|!=|=)\s*.+$/, expression)
-  end
-
-  defp range_unary_test?(expression) do
-    String.starts_with?(expression, "[") or String.starts_with?(expression, "(")
-  end
-
-  defp eval_comparator_unary_test(expression, value, context) do
-    %{"op" => op, "rhs" => rhs} =
-      Regex.named_captures(~r/^(?<op><=|>=|<|>|!=|=)\s*(?<rhs>.+)$/, expression)
-
-    with {:ok, rhs_value} <- Boxic.FEEL.evaluate(rhs, context) do
-      compare_for_unary_test(op, value, rhs_value)
-    end
   end
 
   # A unary test `op x` on an input `v` means `v op x` (Table 55), so it has the result of the

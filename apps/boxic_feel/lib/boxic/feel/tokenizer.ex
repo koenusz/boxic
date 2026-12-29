@@ -194,6 +194,7 @@ defmodule Boxic.FEEL.Tokenizer do
   defp tokenize(<<"!=", rest::binary>>, acc), do: tokenize(rest, [:neq | acc])
   defp tokenize(<<">", rest::binary>>, acc), do: tokenize(rest, [:gt | acc])
   defp tokenize(<<"<", rest::binary>>, acc), do: tokenize(rest, [:lt | acc])
+  defp tokenize(<<"?", rest::binary>>, acc), do: tokenize(rest, [{:identifier, "?"} | acc])
   defp tokenize(<<"=", rest::binary>>, acc), do: tokenize(rest, [:eq | acc])
 
   defp tokenize(<<char::utf8, _rest::binary>> = input, acc)

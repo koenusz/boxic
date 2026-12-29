@@ -176,6 +176,29 @@ defmodule Boxic.FEEL.Parser do
 
   defp parse_in_tests(tokens), do: parse_unary_test(tokens)
 
+  # Parse the complete entry before evaluation. Lists, calls, ranges and
+  # strings consume their own commas in the ordinary expression parser.
+  def parse_entry([:minus]), do: {:ok, :wildcard}
+  def parse_entry([:not, :lparen | tokens]), do: entry_tests(tokens, :negative, [])
+  def parse_entry(tokens), do: entry_tests(tokens, :positive, [])
+
+  defp entry_tests(tokens, kind, acc) do
+    with {:ok, test, rest} <- entry_test(tokens),
+         :ok <- Boxic.FEEL.AST.validate(test) do
+      case {kind, rest} do
+        {_, [:comma | more]} -> entry_tests(more, kind, [test | acc])
+        {:negative, [:rparen]} -> {:ok, {kind, Enum.reverse([test | acc])}}
+        {:positive, []} -> {:ok, {kind, Enum.reverse([test | acc])}}
+        _ -> {:error, error(:invalid_syntax, "invalid unary-test entry")}
+      end
+    end
+  end
+
+  defp entry_test([op | _] = tokens) when op in [:eq, :neq, :lt, :lte, :gt, :gte],
+    do: parse_unary_test(tokens)
+
+  defp entry_test(tokens), do: parse_expression(tokens)
+
   defp parse_unary_test([op | rest]) when op in [:eq, :neq, :lt, :lte, :gt, :gte] do
     with {:ok, operand, rest2} <- parse_addition(rest) do
       {:ok, {:unary_test, op, operand}, rest2}

@@ -15,7 +15,7 @@ defmodule Boxic.DMN.Evaluator do
   alias Boxic.DMN.Model.ListExpression
   alias Boxic.DMN.Model.Relation
   alias Boxic.DMN.Model.Variable
-  alias Boxic.DMN.{FEEL, Validator}
+  alias Boxic.DMN.{FEEL, Imports, Validator}
   alias Boxic.DMN.DecisionTable, as: DecisionTableEvaluator
   alias Boxic.FEEL.ExternalFunctions
 
@@ -47,7 +47,8 @@ defmodule Boxic.DMN.Evaluator do
       when is_binary(decision_name) and is_map(context) do
     with :ok <- Validator.validate(model, for: :evaluation),
          {:ok, context} <- coerce_input_context(model, model_context(model, context)),
-         {:ok, decision} <- find_decision(model, decision_name),
+         {:ok, id, decision} <- find_decision(model, decision_name),
+         {model, context} = reference_scope(model, id, context),
          {:ok, value, _memo} <- evaluate_decision(model, decision, context, %{}, %{}) do
       {:ok, value}
     end
@@ -147,15 +148,17 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp evaluate_decision(model, decision, context, memo, visiting) do
-    cond do
-      Map.has_key?(memo, decision.id) ->
-        {:ok, Map.fetch!(memo, decision.id), memo}
+    key = {model.definitions.namespace, decision.id}
 
-      Map.has_key?(visiting, decision.id) ->
+    cond do
+      Map.has_key?(memo, key) ->
+        {:ok, Map.fetch!(memo, key), memo}
+
+      Map.has_key?(visiting, key) ->
         {:error, {:cyclic_decision_dependency, decision.id}}
 
       true ->
-        visiting = Map.put(visiting, decision.id, true)
+        visiting = Map.put(visiting, key, true)
 
         with :ok <- Validator.validate_for_evaluation(model, decision),
              {:ok, dependency_context, memo} <-
@@ -163,7 +166,7 @@ defmodule Boxic.DMN.Evaluator do
              {:ok, value} <- evaluate_expression(decision.expression, dependency_context, model),
              {:ok, value} <-
                coerce_result(value, decision.variable && decision.variable.type_ref, model) do
-          {:ok, value, Map.put(memo, decision.id, value)}
+          {:ok, value, Map.put(memo, key, value)}
         else
           nil -> {:error, {:missing_expression, decision.id}}
           {:unsupported, kind} -> {:error, {:unsupported_expression, kind}}
@@ -382,12 +385,14 @@ defmodule Boxic.DMN.Evaluator do
          visiting
        ) do
     with {:ok, dependency} <- fetch_reference(model.decisions, :decision, id) do
-      case existing_node_value(context, dependency) do
+      {scope, local} = reference_scope(model, id, context)
+
+      case existing_node_value(local, dependency) do
         {:ok, value} ->
           {:ok, bind_reference_value(context, dependency, value, id, model), memo}
 
         :error ->
-          with {:ok, value, memo} <- evaluate_decision(model, dependency, context, memo, visiting) do
+          with {:ok, value, memo} <- evaluate_decision(scope, dependency, local, memo, visiting) do
             {:ok, bind_reference_value(context, dependency, value, id, model), memo}
           end
       end
@@ -403,15 +408,19 @@ defmodule Boxic.DMN.Evaluator do
        ) do
     case fetch_reference(Map.merge(model.bkms, model.decision_services), :knowledge, id) do
       {:ok, %BusinessKnowledgeModel{} = bkm} ->
+        {scope, local} = reference_scope(model, id, context)
+
         callable =
-          {:external_function, fn args -> invoke_bkm_from_feel(model, bkm, context, args) end}
+          {:external_function, fn args -> invoke_bkm_from_feel(scope, bkm, local, args) end}
 
         {:ok, bind_reference_value(context, bkm, callable, id, model), memo}
 
       {:ok, %DecisionService{} = service} ->
+        {scope, local} = reference_scope(model, id, context)
+
         callable =
           {:external_function,
-           fn args -> invoke_decision_service(model, service, context, args) end}
+           fn args -> invoke_decision_service(scope, service, local, args) end}
 
         {:ok, bind_reference_value(context, service, callable, id, model), memo}
 
@@ -428,8 +437,9 @@ defmodule Boxic.DMN.Evaluator do
          _visiting
        ) do
     with {:ok, input} <- fetch_reference(model.input_data, :input_data, id),
-         {:ok, value} <- input_value(context, input),
-         {:ok, value} <- coerce_type(value, input.variable && input.variable.type_ref, model) do
+         {scope, local} = reference_scope(model, id, context),
+         {:ok, value} <- input_value(local, input),
+         {:ok, value} <- coerce_type(value, input.variable && input.variable.type_ref, scope) do
       {:ok, bind_reference_value(context, input, value, id, model), memo}
     end
   end
@@ -481,7 +491,9 @@ defmodule Boxic.DMN.Evaluator do
     do: Boxic.FEEL.put_dialect(context, Boxic.FEEL.dialect_for_language(language))
 
   defp coerce_input_context(model, context) do
-    Enum.reduce_while(model.input_data, {:ok, context}, fn {_id, input}, {:ok, result} ->
+    local = Map.get(model.scopes, model.definitions.namespace, model)
+
+    Enum.reduce_while(local.input_data, {:ok, context}, fn {_id, input}, {:ok, result} ->
       keys =
         [input.name, input.variable && input.variable.name, input.id] |> Enum.reject(&is_nil/1)
 
@@ -520,21 +532,55 @@ defmodule Boxic.DMN.Evaluator do
     |> Enum.reduce(context, &Map.put(&2, &1, value))
   end
 
-  defp bind_reference_value(context, node, value, href, model) do
-    context = bind_value(context, node, value)
+  defp reference_scope(model, href, context) do
+    scope = Imports.scope(model, href)
+    namespace = scope.definitions.namespace
 
+    if namespace == model.definitions.namespace do
+      {model, context}
+    else
+      prefix = model.imports[namespace] && model.imports[namespace].name
+      nested = Map.get(context, namespace, Map.get(context, prefix, %{}))
+      local = if is_non_struct_map(nested), do: nested, else: %{}
+      local = Map.merge(local, Map.take(context, [ExternalFunctions]))
+
+      local =
+        Enum.reduce(context, local, fn
+          {key, value}, acc when is_binary(key) ->
+            cond do
+              prefix not in [nil, ""] and String.starts_with?(key, prefix <> ".") ->
+                Map.put(acc, String.replace_prefix(key, prefix <> ".", ""), value)
+
+              Map.has_key?(model.scopes, key) ->
+                Map.put(acc, key, value)
+
+              true ->
+                acc
+            end
+
+          _, acc ->
+            acc
+        end)
+
+      {scope, model_context(scope, local)}
+    end
+  end
+
+  defp bind_reference_value(context, node, value, href, model) do
     case String.split(href, "#", parts: 2) do
-      [namespace, _id] ->
+      [namespace, _] when namespace != model.definitions.namespace ->
         case Map.get(model.imports, namespace) do
-          %{name: alias_name} when is_binary(alias_name) ->
-            Map.update(context, alias_name, %{node.name => value}, &Map.put(&1, node.name, value))
+          %{name: prefix} when prefix not in [nil, ""] ->
+            nested = Map.get(context, prefix)
+            bindings = if is_map(nested), do: nested, else: %{}
+            Map.put(context, prefix, Map.put(bindings, node.name, value))
 
           _ ->
-            context
+            Map.put_new(context, node.name, value)
         end
 
       _ ->
-        context
+        bind_value(context, node, value)
     end
   end
 
@@ -660,10 +706,28 @@ defmodule Boxic.DMN.Evaluator do
     references = service.input_data ++ service.input_decisions
 
     with {:ok, inputs} <- service_inputs(model, references),
-         names = Enum.map(inputs, & &1.name),
+         names = Enum.zip_with(references, inputs, &Imports.name(model, &1, &2.name)),
          {:ok, values} <- normalize_service_args(args, names),
          {:ok, values} <- coerce_input_values(values, inputs, model) do
-      {:ok, Map.merge(outer_context, Map.new(Enum.zip(names, values)))}
+      bindings = Enum.zip(references, Enum.zip(inputs, values))
+
+      context =
+        Enum.reduce(bindings, outer_context, fn {id, {node, value}}, acc ->
+          scope = Imports.scope(model, id)
+
+          if scope.definitions.namespace == model.definitions.namespace do
+            bind_value(acc, node, value)
+          else
+            Map.update(
+              acc,
+              scope.definitions.namespace,
+              %{node.name => value},
+              &Map.put(&1, node.name, value)
+            )
+          end
+        end)
+
+      {:ok, context}
     end
   end
 
@@ -836,26 +900,63 @@ defmodule Boxic.DMN.Evaluator do
 
   defp coerce_duration_kind(_duration, type), do: {:error, {:type_error, type}}
 
-  defp coerce_item_definition(value, %{is_collection: true} = definition, model) do
+  defp coerce_item_definition(value, definition, model, siblings \\ %{}) do
+    context = model_context(model, siblings)
+
+    with {:ok, converted} <- convert_item(value, definition, model),
+         :ok <- check_allowed(converted, definition, context),
+         :ok <- check_domain(converted, definition.type_constraint, definition.name, context) do
+      {:ok, converted}
+    end
+  end
+
+  defp convert_item(value, %{is_collection: true} = definition, model) do
     values = if is_list(value), do: value, else: [value]
 
-    values
-    |> Enum.reduce_while({:ok, []}, fn item, {:ok, result} ->
-      case coerce_type(item, definition.type_ref || "Any", model) do
-        {:ok, coerced} -> {:cont, {:ok, result ++ [coerced]}}
-        {:error, _reason} = error -> {:halt, error}
+    Enum.reduce_while(values, {:ok, []}, fn item, {:ok, acc} ->
+      case coerce_item_value(item, definition, model) do
+        {:ok, coerced} -> {:cont, {:ok, [coerced | acc]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, items} -> {:ok, Enum.reverse(items)}
+      error -> error
+    end
+  end
+
+  defp convert_item([single] = value, definition, model) do
+    if unwrap_singleton?(definition, model),
+      do: coerce_item_value(single, definition, model),
+      else: coerce_item_value(value, definition, model)
+  end
+
+  defp convert_item(value, definition, model), do: coerce_item_value(value, definition, model)
+
+  defp check_allowed(_, %{allowed_values: nil}, _), do: :ok
+
+  defp check_allowed(value, definition, context) do
+    items = if definition.is_collection, do: value, else: [value]
+
+    Enum.reduce_while(items, :ok, fn item, :ok ->
+      case check_domain(item, definition.allowed_values, definition.name, context) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
       end
     end)
   end
 
-  defp coerce_item_definition([single] = value, definition, model) do
-    if unwrap_singleton?(definition, model),
-      do: coerce_item_definition(single, definition, model),
-      else: coerce_item_value(value, definition, model)
-  end
+  defp check_domain(_, nil, _, _), do: :ok
 
-  defp coerce_item_definition(value, definition, model),
-    do: coerce_item_value(value, definition, model)
+  defp check_domain(value, text, name, context) do
+    {text, bindings} = FEEL.normalize_names(text, context)
+
+    case Boxic.FEEL.evaluate_unary_test(text, value, bindings) do
+      {:ok, true} -> :ok
+      {:ok, _} -> {:error, {:type_error, name}}
+      error -> error
+    end
+  end
 
   # A singleton list converts to its element unless the definition denotes a collection,
   # an unconstrained value, or a function.
@@ -877,7 +978,7 @@ defmodule Boxic.DMN.Evaluator do
       Enum.reduce_while(components, {:ok, value}, fn component, {:ok, result} ->
         case Map.fetch(value, component.name) do
           {:ok, item} ->
-            case coerce_item_component(item, component, model) do
+            case coerce_item_definition(item, component, model, value) do
               {:ok, coerced} -> {:cont, {:ok, Map.put(result, component.name, coerced)}}
               {:error, _reason} = error -> {:halt, error}
             end
@@ -894,21 +995,7 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp coerce_item_value(value, definition, model),
-    do: coerce_item_base(value, definition.type_ref, model)
-
-  defp coerce_item_component(value, %{is_collection: true} = component, model) do
-    values = if is_list(value), do: value, else: [value]
-
-    Enum.reduce_while(values, {:ok, []}, fn item, {:ok, result} ->
-      case coerce_type(item, component.type_ref || "Any", model) do
-        {:ok, coerced} -> {:cont, {:ok, result ++ [coerced]}}
-        {:error, _reason} = error -> {:halt, error}
-      end
-    end)
-  end
-
-  defp coerce_item_component(value, component, model),
-    do: coerce_type(value, component.type_ref || "Any", model)
+    do: coerce_item_base(value, definition.type_ref || "Any", model)
 
   defp coerce_item_base(%Boxic.FEEL.Function{} = value, "function:" <> _output_type, _model),
     do: {:ok, value}
@@ -952,9 +1039,14 @@ defmodule Boxic.DMN.Evaluator do
     Enum.reduce_while(ids, {:ok, [], memo}, fn id, {:ok, outputs, memo} ->
       case Map.fetch(model.decisions, id) do
         {:ok, decision} ->
-          case evaluate_decision(model, decision, context, memo, %{}) do
-            {:ok, value, memo} -> {:cont, {:ok, outputs ++ [{decision.name, value}], memo}}
-            {:error, _reason} = error -> {:halt, error}
+          {scope, local} = reference_scope(model, id, context)
+
+          case evaluate_decision(scope, decision, local, memo, %{}) do
+            {:ok, value, memo} ->
+              {:cont, {:ok, outputs ++ [{Imports.name(model, id, decision.name), value}], memo}}
+
+            {:error, _reason} = error ->
+              {:halt, error}
           end
 
         :error ->
@@ -963,18 +1055,17 @@ defmodule Boxic.DMN.Evaluator do
     end)
   end
 
-  defp find_decision(model, name_or_id) do
-    case Map.fetch(model.decisions, name_or_id) do
-      {:ok, decision} ->
-        {:ok, decision}
+  defp find_decision(model, name) do
+    matches =
+      Enum.filter(model.decisions, fn {id, node} ->
+        id == name or Imports.name(model, id, node.name) == name
+      end)
 
-      :error ->
-        case Enum.find_value(model.decisions, fn {_id, decision} ->
-               decision.name == name_or_id && decision
-             end) do
-          nil -> {:error, {:decision_not_found, name_or_id}}
-          decision -> {:ok, decision}
-        end
+    case Enum.min_by(matches, fn {id, _} -> {id != name, String.contains?(id, "#"), id} end, fn ->
+           nil
+         end) do
+      nil -> {:error, {:decision_not_found, name}}
+      {id, node} -> {:ok, id, node}
     end
   end
 end

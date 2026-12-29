@@ -9,6 +9,25 @@ defmodule Boxic.FEEL.UnaryTestsTest do
 
   defp d(value), do: Decimal.new(value)
 
+  test "unary lists respect nested calls, negation, ranges, comments and quoted commas" do
+    for {test, value, result} <- [
+          {"not(1,2)", d(1), false},
+          {"not(< 2, > 5)", d(3), true},
+          {"max([1, 0]), 3", d(1), true},
+          {~S|"a,b", "c"|, "a,b", true},
+          {"1 /* , */, ]2..4[", d(3), true},
+          {"count(?) > 1", [1, 2], true},
+          {"< 5, null", nil, true},
+          {"< 5, 6", nil, nil}
+        ] do
+      assert {:ok, ^result} = Boxic.FEEL.evaluate_unary_test(test, value)
+    end
+
+    for invalid <- ["1,", "not(1,)", "1,,2"] do
+      assert {:error, _} = Boxic.FEEL.evaluate_unary_test(invalid, d(1))
+    end
+  end
+
   describe "`in` with an empty list" do
     for {expression, expected} <- [
           {~S|1 in []|, "false"},
