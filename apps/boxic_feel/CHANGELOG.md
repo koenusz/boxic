@@ -7,6 +7,10 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Support conditional range endpoints and grouped membership expressions.
+- Align XPath patterns and replacements with the XPath 2.0 comparison suite.
+- Separate duration subtypes and preserve decimal seconds in time literals.
+  Numeric time components follow the selected DMN version.
 - Infer built-in overloads and expression results in structural type checks.
 - Support signed and one-sided range strings. An absent endpoint is
   `:unbounded` in the Elixir range struct and projects to null in FEEL.

@@ -1,5 +1,14 @@
 # DMN capability contract
 
+## Unreleased Level 3 assessment
+
+The project assesses Boxic source `d03588e` as conforming to DMN 1.6 Level 3
+across the document, view, DMN and FEEL APIs. See the
+[review and limits](https://github.com/koenusz/boxic/blob/main/compatibility/level3/mandatory.md).
+This assessment excludes prior releases and separate interchange claims.
+
+## Released profile
+
 Boxic DMN 0.4 retains the DMN 1.5 executable and output profile. The
 profile is identified by:
 

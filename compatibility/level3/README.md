@@ -1,17 +1,18 @@
 # DMN 1.6 Level 3 verification
 
-**Goal** — Demonstrate the obligations in [OMG DMN 1.6 §§2.1–2.2](https://www.omg.org/spec/DMN/1.6/PDF)
-and clauses 6–8 and 10. The [property and presentation map](properties.md) covers
-the creation and viewing interfaces. The runtime evidence below tests specific
-requirements. It does not establish full compliance with every applicable point.
-
-The [mandatory requirement index](mandatory.md) maps the audit rows to
-specification clauses, regression tests and open verification questions.
+**Project self-assessment** — We assess unreleased Boxic source `d03588e`
+as conforming to DMN 1.6 Level 3 under [OMG §§2.1–2.2](https://www.omg.org/spec/DMN/1.6/PDF)
+and clauses 6–8 and 10. The [mandatory requirement index](mandatory.md)
+records the review and its limits. The [property and presentation map](properties.md)
+covers creation and viewing. No known mandatory failure remains in this
+assessment. The tests sample the semantics and provide regression evidence.
+There is no independent certification. B-FEEL and full interchange are
+separate from this assessment.
 
 ## Results on 2026-12-29
 
 The [original assessment](../audit-1.6/README.md) records the release
-behavior at `7465420`. The latest reports identify clean source `29f8bc4`,
+behavior at `7465420`. The latest reports identify clean source `d03588e`,
 Elixir 1.20.0 and OTP 29. The package versions in
 the metadata still identify the previous releases. Use the source commit
 to reproduce these unreleased results.
@@ -43,8 +44,8 @@ two classes. The gate checks case identities and allowance categories.
 Tolerance remains a comparison convention, separate from decimal128
 conformance.
 
-The full umbrella run passed 984 checks, including one doctest. The FEEL
-package contributed 752, DMN 208 and the TCK runner 24. These counts are
+The full umbrella run passed 1,030 checks, including two doctests. The FEEL
+package contributed 777, DMN 229 and the TCK runner 24. These counts are
 separate from the two result-node counts above.
 
 ## Native and derived evidence
@@ -61,6 +62,9 @@ separate from the two result-node counts above.
   pass an XML-derived context to a decision service and distinguish repeated
   XML elements from colliding local names.
 
+- [XPath comparisons](check_xpath.exs) agree with Saxon HE on 7,496 of
+  7,496 examples of XPath 2.0 pattern matching and replacement. The same
+  inputs yielded 1,319 differences at `3b37611`.
 - [Decimal checks](check_decimal.py) verify 128 logarithms, exponentials,
   square roots and fractional powers using Python Decimal at 100 digits
   rounded to 34. Separate tests check the half-even tie rule, adjusted
@@ -73,13 +77,16 @@ separate from the two result-node counts above.
   order and truncation vary. It retains the parallel result counts.
 - The [local adaptation](../../scripts/check_level3_adaptation.exs) changes
   only MODEL and FEEL namespaces. Against unchanged 1.5 expectations it yields
-  3,536 passes, 18 unsupported results and seven differences. Five cases
+  3,535 passes, 18 unsupported results and eight differences. In 0007
+  `001/Time3`, Table 73 note 2 converts numeric components to integers,
+  giving `12:59:01-01:00` instead of `12:59:01.3-01:00`. String literals
+  preserve fractional seconds. Five cases
   in groups 0052 and 0053 expect exp and log rounded to eight places.
   The new values agree with independent Python Decimal calculations
   at 34 significant digits. In group 0068,
   `time_005` and `datetime_003_a` expect equality for different fractional
   seconds. Boxic returns false in both cases. The check asserts the original
-  and observed values for all seven and fails on any other difference. The 1.5 profile
+  and observed values for all eight and fails on any other difference. The 1.5 profile
   preserves the earlier whole-second behavior. For 1.6 we interpret Table 54
   using the decimal seconds of §§10.3.2.3.4–6 and the UTC form when both
   offsets are available. The [equality tests](../../apps/boxic_feel/test/equality_test.exs)
@@ -119,7 +126,7 @@ separate from the two result-node counts above.
 | R20–29 | Tests cover defaults, FIRST selection, structured unary lists, input and output domains, compound priority ties, output names and extrema of date values. [Lexical tests](../../apps/boxic_feel/test/names_test.exs) exercise scope, token boundaries, whitespace and escapes. [S-FEEL tests](../../apps/boxic_feel/test/simple_grammar_test.exs) group witnesses by §9.2 rules 1–38, including all nine interval delimiter pairs and negative fixtures. |
 | R30–36 | Arithmetic, projection, conversion and local dependency ordering have controls. A missing required input is a host error. An absent bare identifier resolves to null after scope lookup. Boxed and textual contexts use dependency order and report cycles. Binding a string to a number yields null even through aliases. |
 | R37–43 | [FEEL regressions](../../apps/boxic_feel/test/conformance_regression_test.exs) and [diagnostic tests](../../apps/boxic_feel/test/diagnostics_test.exs) cover named binding, quantifiers and language errors. Invalid non-Boolean conditions report an error and yield null in FEEL. |
-| R44–50 | XML instance mapping uses explicit type paths. Code-point string operations, [named calls](../../apps/boxic_feel/test/signatures_test.exs), service outputs and nested boxed expressions have examples. The signature matrix compares 100 positional and reordered named calls in each dialect. The [nesting matrix](../../apps/boxic_dmn/test/boxed_matrix_test.exs) exercises 12 inner expressions in 7 enclosing positions through schema validation, rendering and evaluation. It samples legal positions and does not exhaust arbitrary nesting. Self-referential context entries report a cycle. Recursive BKMs have separate tests. |
+| R44–50 | XML instance mapping uses explicit type paths. Code-point string operations, [named calls](../../apps/boxic_feel/test/signatures_test.exs), service outputs and nested boxed expressions have examples. The signature matrix checks 100 fixed expected values with positional and reordered named calls in each dialect. The [nesting matrix](../../apps/boxic_dmn/test/boxed_matrix_test.exs) exercises 12 inner expressions in 7 enclosing positions through schema validation, rendering and evaluation. It samples legal positions and does not exhaust arbitrary nesting. Self-referential context entries report a cycle. Recursive BKMs have separate tests. |
 | R51–64 | B-FEEL has separate value and warning witnesses, including named list filtering and division by zero. Clause 11 is outside the Level 3 requirement. |
 | R65–70, R77 | Property access, native writer profiles and invalid single-output attributes have tests. Incomplete models, diagram interchange, extensions and external languages have separate boundaries. See the [ledger](../../apps/boxic_dmn/CONSTRUCT_CAPABILITY_LEDGER.md). |
 | R71–76 | Host registry, XML confinement and concurrent evaluation retain controls. Both result sets now record diagnostics. The checks above guard denominators, error observations and comparator allowances. |
@@ -137,6 +144,7 @@ bash scripts/verify_tck_pin.sh
 mix test --timeout 240000
 mix run scripts/check_level3.exs
 mix run --no-compile compatibility/level3/check_mandatory.exs
+mix run --no-compile compatibility/level3/check_xpath.exs
 mix run --no-compile scripts/check_level3_documents.exs
 mix run --no-compile scripts/check_level3_adaptation.exs
 mix run --no-compile compatibility/audit-1.6/probes.exs > artifacts/native.tsv
@@ -154,3 +162,18 @@ python3 compatibility/level3/check.py artifacts/native.tsv artifacts/level3-pinn
 
 With no arguments, the Python checker reads only the archived observations
 and reports. Run the commands above to exercise the current source.
+
+### Browser and oracle checks
+
+Run `MIX_ENV=test mix run --no-start scripts/check_level3_views.exs` with
+Chrome or Chromium available. Set `CHROME` to its path if needed.
+
+The XPath check reads a frozen fixture. Regenerate it with JDK 17,
+[Oracle.java](xpath/Oracle.java) and [Saxon HE 9.9.1-8](https://repo.maven.apache.org/maven2/net/sf/saxon/Saxon-HE/9.9.1-8/Saxon-HE-9.9.1-8.jar)
+(SHA-256 `504ad5c71b55a3fd04c5609419b5e51d51b419f26628b4b6254c38766487abdf`).
+Only regeneration needs Java.
+
+```bash
+java -cp /path/to/Saxon-HE-9.9.1-8.jar compatibility/level3/xpath/Oracle.java | gzip -n -9 > /tmp/boxic-xpath.tsv.gz
+cmp /tmp/boxic-xpath.tsv.gz compatibility/level3/xpath/results.tsv.gz
+```

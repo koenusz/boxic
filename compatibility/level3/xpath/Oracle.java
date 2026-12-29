@@ -1,4 +1,4 @@
-// Regenerate with the pinned Saxon-HE jar, as described in ../mandatory.md.
+// Regenerate with the pinned Saxon-HE jar, as described in ../README.md.
 // Saxon is an independent test oracle. Boxic has no JVM dependency.
 import java.util.ArrayList;
 import java.util.Base64;

@@ -7,6 +7,10 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Preserve XML instance prefixes with `XMLData.qualified_context/2` and
+  bind externally selected text with `Document.bind_imported_values/2`.
+- Check decision table coverage across supported input partitions and
+  render generated diagrams and boxed expressions at narrow widths.
 - Check service arguments against the types in their declaring documents.
   Preserve XML prefixes when local names collide in instance data.
 - Detect overlapping UNIQUE rules and defaults on complete tables when

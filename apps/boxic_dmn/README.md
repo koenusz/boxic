@@ -148,7 +148,11 @@ Structural errors such as missing required input still return errors.
 Use `Boxic.DMN.Document.read/1` and `render/1` to inspect and edit ordered
 DMN 1.6 properties, including metadata outside the executable model.
 `Boxic.DMN.XMLData.context/2` converts XML instance data into a FEEL
-context using caller-supplied types. Neither API fetches remote schemas.
+context using caller-supplied types. Use `Boxic.DMN.XMLData.qualified_context/2`
+to keep namespace prefixes even when local names are unique.
+`Boxic.DMN.Document.bind_imported_values/2` accepts selected text keyed by
+namespace, location, import type, selector language and selector. The
+caller resolves external selectors. These APIs do not fetch remote resources.
 
 Call `Boxic.DMN.Document.validate/1` when the model is ready for checks
 beyond the schema. Pass related documents explicitly by namespace. Each
@@ -160,9 +164,10 @@ Boxic.DMN.Document.validate(document, imports: %{"urn:rates" => rates_xml})
 ```
 
 For UNIQUE tables, validation can detect overlaps among unconditional
-rows and across explicitly listed literal input values. It also checks
+rows, enumerated values and supported numeric, date, boolean and string
+partitions. It also checks
 for defaults on tables known to cover the full domain. Enumeration stops
-at 1,024 combinations. Dynamic tests still need execution against actual
+at 1,024 combinations or 32,768 work units. Dynamic tests still need execution against actual
 inputs.
 
 A successful check returns `:ok`. For semantic errors the result is

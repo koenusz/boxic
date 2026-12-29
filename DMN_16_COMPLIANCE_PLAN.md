@@ -14,11 +14,15 @@ by evidence. Track B-FEEL and interchange separately. Preserve the 1.5 pin.
 
 ## Current verification
 
-See the [Level 3 results and remaining obligations](compatibility/level3/README.md)
+**Goal met in the project self-assessment at `d03588e`.** No known mandatory
+failure remains after the review. This assessment applies to the tested
+source only and carries no independent certification.
+
+See the [Level 3 results and limits](compatibility/level3/README.md)
 for the current source, including the native probes, both TCK runs and the
 limitations of this evidence. The release assessment stays frozen at its
 original commit. The tests now check diagnostic events as well as values.
-The [mandatory requirement index](compatibility/level3/mandatory.md) links audit rows to tests, counterexamples and outstanding evidence.
+The [mandatory requirement index](compatibility/level3/mandatory.md) links audit rows to tests, counterexamples and their resolutions.
 The [presentation map](compatibility/level3/properties.md) connects the metamodel to the editor and renderer.
 The optional second review can run in parallel with further implementation.
 
