@@ -461,14 +461,8 @@ defmodule Boxic.DMN.Evaluator do
     with {:ok, dependency} <- fetch_reference(model, model.decisions, :decision, id) do
       {scope, local} = reference_scope(model, id, context)
 
-      case existing_node_value(local, dependency) do
-        {:ok, value} ->
-          {:ok, bind_reference_value(context, dependency, value, id, model), memo}
-
-        :error ->
-          with {:ok, value, memo} <- evaluate_decision(scope, dependency, local, memo, visiting) do
-            {:ok, bind_reference_value(context, dependency, value, id, model), memo}
-          end
+      with {:ok, value, memo} <- evaluate_decision(scope, dependency, local, memo, visiting) do
+        {:ok, bind_reference_value(context, dependency, value, id, model), memo}
       end
     end
   end
@@ -582,37 +576,25 @@ defmodule Boxic.DMN.Evaluator do
       keys =
         [input.name, input.variable && input.variable.name, input.id] |> Enum.reject(&is_nil/1)
 
-      case Enum.find(keys, &Map.has_key?(result, &1)) do
+      case Enum.find(keys, &Map.has_key?(context, &1)) do
         nil ->
           {:cont, {:ok, result}}
 
         key ->
           case coerce_type(
-                 Map.fetch!(result, key),
+                 Map.fetch!(context, key),
                  input.variable && input.variable.type_ref,
                  {model, :host}
                ) do
-            {:ok, value} -> {:cont, {:ok, Enum.reduce(keys, result, &Map.put(&2, &1, value))}}
+            {:ok, value} -> {:cont, {:ok, bind_value(result, input, value)}}
             {:error, _reason} = error -> {:halt, error}
           end
       end
     end)
   end
 
-  defp existing_node_value(context, node) do
-    [node.name, node.variable && node.variable.name, node.id]
-    |> Enum.reject(&is_nil/1)
-    |> Enum.find_value(fn key ->
-      if Map.has_key?(context, key), do: {:found, Map.get(context, key)}
-    end)
-    |> case do
-      {:found, value} -> {:ok, value}
-      nil -> :error
-    end
-  end
-
   defp bind_value(context, node, value) do
-    [node.name, node.variable && node.variable.name, node.id]
+    [node.name, node.variable && node.variable.name]
     |> Enum.reject(&is_nil/1)
     |> Enum.reduce(context, &Map.put(&2, &1, value))
   end
@@ -755,9 +737,9 @@ defmodule Boxic.DMN.Evaluator do
   defp find_bkm(model, name), do: find_node(model, model.bkms, name, :bkm_not_found)
 
   defp invoke_decision_service(model, service, outer_context, args) do
-    with {:ok, service_context} <- service_arguments(model, service, args, outer_context),
+    with {:ok, service_context, memo} <- service_arguments(model, service, args, outer_context),
          {:ok, outputs, _memo} <-
-           evaluate_service_outputs(model, service.output_decisions, service_context, %{}) do
+           evaluate_service_outputs(model, service.output_decisions, service_context, memo) do
       result =
         case outputs do
           [{_name, value}] -> value
@@ -796,7 +778,14 @@ defmodule Boxic.DMN.Evaluator do
           end
         end)
 
-      {:ok, context}
+      # Only explicitly declared service input decisions may substitute for
+      # evaluating a decision. A FEEL name or XML id in caller data cannot.
+      memo =
+        for {id, {node, value}} <- bindings, id in service.input_decisions, into: %{} do
+          {{Imports.scope(model, id).definitions.namespace, node.id}, value}
+        end
+
+      {:ok, context, memo}
     end
   end
 
@@ -1054,7 +1043,7 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp coerce_item_value(value, %{components: components} = definition, model)
+  defp coerce_item_value(value, %{components: components}, model)
        when components != [] do
     if is_map(value) and not is_struct(value) do
       Enum.reduce_while(components, {:ok, value}, fn component, {:ok, result} ->
@@ -1067,7 +1056,7 @@ defmodule Boxic.DMN.Evaluator do
 
           :error ->
             case model do
-              {_, :host} when not is_nil(definition.id) -> {:halt, {:ok, nil}}
+              {_, :host} -> {:halt, {:ok, nil}}
               _ -> {:halt, {:error, {:missing_context_component, component.name}}}
             end
         end
