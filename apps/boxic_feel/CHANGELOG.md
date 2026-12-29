@@ -5,7 +5,7 @@ All notable changes to `boxic_feel` will be documented in this file.
 The project follows Semantic Versioning. While the package is below version
 1.0.0, breaking changes increment the minor version.
 
-## Unreleased
+## 0.5.0 - 2026-12-29
 
 - Apply DMN 1.6 Table 50 to textual conditionals. Only true selects the
   then branch. Preserve context entry order independently of evaluation.

@@ -1,8 +1,8 @@
 defmodule BoxicDmn.MixProject do
   use Mix.Project
 
-  @version "0.4.1"
-  @boxic_feel_requirement "~> 0.4.0"
+  @version "0.5.0"
+  @boxic_feel_requirement "~> 0.5.0"
   @source_url "https://github.com/koenusz/boxic"
 
   def project do
@@ -55,7 +55,7 @@ defmodule BoxicDmn.MixProject do
   end
 
   defp description do
-    "A native Elixir loader, validator, and evaluator for Decision Model and Notation 1.5 models and selected DMN 1.6 features."
+    "A native Elixir loader, validator, and evaluator for Decision Model and Notation 1.5 and 1.6 models."
   end
 
   defp package do

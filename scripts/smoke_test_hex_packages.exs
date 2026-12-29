@@ -46,8 +46,8 @@ defmodule Boxic.SmokeTestHexPackages do
     private_key = Path.join(workspace, "private_key.pem")
 
     File.mkdir_p!(tarballs)
-    File.cp!(feel_archive, Path.join(tarballs, "boxic_feel-0.4.0.tar"))
-    File.cp!(dmn_archive, Path.join(tarballs, "boxic_dmn-0.4.1.tar"))
+    File.cp!(feel_archive, Path.join(tarballs, "boxic_feel-0.5.0.tar"))
+    File.cp!(dmn_archive, Path.join(tarballs, "boxic_dmn-0.5.0.tar"))
     copy_locked_packages!(root, tarballs)
     write_private_key!(private_key)
 
@@ -122,11 +122,12 @@ defmodule Boxic.SmokeTestHexPackages do
   defp smoke_test_feel!(workspace, env) do
     project = Path.join(workspace, "feel_consumer")
     create_project!(project, "feel_consumer", "FeelConsumer", env)
-    write_mix_file!(project, "FeelConsumer", [{:boxic_feel, "~> 0.4.0"}])
+    write_mix_file!(project, "FeelConsumer", [{:boxic_feel, "~> 0.5.0"}])
     fetch_and_compile!(project, env)
 
     File.write!(Path.join(project, "smoke.exs"), """
-    {:ok, value} = Boxic.FEEL.evaluate("1 + 2")
+    {:ok, nil} = Boxic.FEEL.evaluate("[1 / 0, 3]", %{}, error_mode: :strict)
+    {:ok, value} = Boxic.FEEL.evaluate("sum(list: [1, 2])")
 
     unless Decimal.equal?(value, Decimal.new(3)) do
       raise "expected FEEL evaluation to return 3, got: \#{inspect(value)}"
@@ -140,7 +141,7 @@ defmodule Boxic.SmokeTestHexPackages do
   defp smoke_test_dmn!(workspace, env) do
     project = Path.join(workspace, "dmn_consumer")
     create_project!(project, "dmn_consumer", "DmnConsumer", env)
-    write_mix_file!(project, "DmnConsumer", [{:boxic_dmn, "~> 0.4.1"}])
+    write_mix_file!(project, "DmnConsumer", [{:boxic_dmn, "~> 0.5.0"}])
     fetch_and_compile!(project, env)
 
     unless File.dir?(Path.join([project, "deps", "boxic_feel"])) do
@@ -151,7 +152,9 @@ defmodule Boxic.SmokeTestHexPackages do
     xml = \"""
     <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/"
       id="example" name="Example" namespace="https://example.com/boxic">
+      <inputData id="person" name="name"><variable name="name" typeRef="string"/></inputData>
       <decision id="greeting" name="Greeting">
+        <informationRequirement><requiredInput href="#person"/></informationRequirement>
         <literalExpression>
           <text>"Hello " + name</text>
         </literalExpression>
@@ -167,6 +170,9 @@ defmodule Boxic.SmokeTestHexPackages do
     {:ok, upgraded} = Boxic.DMN.encode_xml(model, target_version: "1.6")
     {:ok, %{source_profile: :dmn_1_6} = newer} = Boxic.DMN.load_xml(upgraded)
     {:ok, ^upgraded} = Boxic.DMN.encode_xml(newer)
+    {:ok, page} = Boxic.DMN.View.html(upgraded)
+    true = String.contains?(page, "Greeting")
+    false = String.contains?(page, "<details")
     {:ok, "Hello Ada"} = Boxic.DMN.evaluate(newer, "Greeting", %{"name" => "Ada"})
     {:ok, "Hello Ada"} = Boxic.DMN.evaluate(model, "Greeting", %{"name" => "Ada"})
     """)
@@ -199,7 +205,7 @@ defmodule Boxic.SmokeTestHexPackages do
       def project do
         [
           app: :#{Macro.underscore(module)},
-          version: "0.4.0",
+          version: "0.5.0",
           elixir: "~> 1.20",
           start_permanent: Mix.env() == :prod,
           deps: deps()

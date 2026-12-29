@@ -2,7 +2,7 @@ defmodule Boxic.DMN.Compatibility do
   @moduledoc """
   The DMN compatibility profile supported by this Boxic release.
 
-  Boxic loads and evaluates DMN 1.5 and selected DMN 1.6 constructs.
+  Boxic loads and evaluates DMN 1.5 and 1.6 models.
   XML encoding preserves the source version by default. Inspection remains tolerant of
   older and namespace-less documents, but compatibility with those profiles is
   not part of the executable contract.

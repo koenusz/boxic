@@ -7,7 +7,7 @@ other visual forms that make executable decisions understandable.
 
 Boxic is a native Elixir implementation of the Decision Model and Notation
 (DMN) and its Friendly Enough Expression Language (FEEL). It supports DMN 1.5
-models and selected DMN 1.6 features. It is an
+and 1.6 models. It is an
 umbrella project containing:
 
 - `boxic_feel`, the FEEL parser, evaluator, standard library, and Elixir
@@ -358,7 +358,7 @@ policies, invalid aggregations, and invalid decision-service references.
 ## Testing and compliance
 
 Boxic self-assesses the combined document editor, view, evaluator and FEEL
-implementation at **DMN 1.6 Level 3** for unreleased source `98a5a7d`.
+implementation at **DMN 1.6 Level 3** based on source `98a5a7d`.
 The [reassessment](compatibility/level3/reassessment.md) records the scope,
 interpretations and evidence. This is a project assessment without external certification.
 See the [requirements and limits](compatibility/level3/mandatory.md).

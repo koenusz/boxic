@@ -1,7 +1,7 @@
 # Boxic DMN
 
 Boxic DMN is a native Elixir loader, validator, and evaluator for Decision
-Model and Notation (DMN) 1.5 models and selected DMN 1.6 features. It uses `boxic_feel` for expression
+Model and Notation (DMN) 1.5 and 1.6 models. It uses `boxic_feel` for expression
 evaluation and does not require a JVM.
 
 ## Installation
@@ -17,7 +17,7 @@ Add `boxic_dmn` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_dmn, "~> 0.4.1"}
+    {:boxic_dmn, "~> 0.5.0"}
   ]
 end
 ```
@@ -141,7 +141,7 @@ BOXIC_DMN_HEX_BUILD=true mix hex.build
 BOXIC_DMN_HEX_BUILD=true mix hex.publish
 ```
 
-## Unreleased evaluation and editing changes
+## 0.5.0 evaluation and editing changes
 
 Use `error_mode: :strict` on `evaluate/4`, `evaluate_bkm/4` or
 `evaluate_service/4` to stop on the first semantic error and return
@@ -196,14 +196,15 @@ File.write!("decision.html", html)
 
 ## Compatibility
 
-Boxic supports DMN 1.5 and selected DMN 1.6 features. Against the vendored official DMN Technology
+Boxic 0.5.0 combines the document editor, view, evaluator and FEEL for
+[DMN 1.6 Level 3](CONFORMANCE.md) under the project self-assessment.
+Against the vendored official DMN Technology
 Compatibility Kit revision `0456e1a2fa5b9c2382cc7380cc6b95f0031e4793`, the
 DMN suite passes all 1,501 selected cases. This result covers the DMN suite;
 the separate FEEL suite is reported by `boxic_feel`.
 
 The pinned models use DMN 1.5. This count gives no direct evidence for
-B-FEEL or 1.6 export. See the known limits in the capability contract
-before relying on constrained results or named imports.
+B-FEEL or 1.6 export. The capability contract explains the scope of each API.
 
 Evaluator results, strict schema loading, imports, and native writer round
 trips are recorded as independent evidence. TCK models containing unmodeled

@@ -5,7 +5,7 @@ All notable changes to `boxic_dmn` will be documented in this file.
 The project follows Semantic Versioning. While the package is below version
 1.0.0, breaking changes increment the minor version.
 
-## Unreleased
+## 0.5.0 - 2026-12-29
 
 - Resolve qualified types and named bindings across imports by FEEL token
   sequence. Check boxed, BKM and service function signatures in scope.

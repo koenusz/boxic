@@ -11,7 +11,7 @@ Add `boxic_feel` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_feel, "~> 0.4.0"}
+    {:boxic_feel, "~> 0.5.0"}
   ]
 end
 ```
@@ -33,7 +33,7 @@ context = %{
 All public entry points return `{:ok, value}` or
 `{:error, %Boxic.FEEL.Error{}}`.
 
-## Unreleased evaluation changes
+## 0.5.0 evaluation changes
 
 When a variable name could be an expression, `parse(source, context)`
 uses the longest name in scope. For example, with `"a-b"` in scope,
@@ -53,8 +53,7 @@ Boxic.FEEL.evaluate("[1 / 0, 3]", %{},
 # Returns {:ok, nil} after reporting division by zero.
 ```
 
-Without a callback, events go to Logger. The source also corrects the
-named list calls described for the previous release below.
+Without a callback, events go to Logger. Version 0.5.0 also corrects named list calls.
 
 A one-sided range string uses an open delimiter at its missing end.
 The Elixir struct stores that bound as `:unbounded`. Reading the missing
@@ -78,9 +77,7 @@ cases and are reported explicitly as unsupported. Compatibility on the
 supported scope is 100%.
 
 The pin uses DMN 1.5 models and contains no B-FEEL declarations.
-In 0.4.0, named list calls such as `sum(list: [10,5])` can return an
-invocation error in FEEL or zero in B-FEEL. The positional form
-`sum([10,5])` returns 15 in both. Runtime warnings are incomplete.
+Both `sum(list: [10,5])` and `sum([10,5])` return 15 in FEEL and B-FEEL.
 
 ## Elixir external functions
 

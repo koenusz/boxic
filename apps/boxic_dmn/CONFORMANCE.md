@@ -1,16 +1,16 @@
 # DMN capability contract
 
-## Unreleased Level 3 assessment
+## 0.5.0 Level 3 assessment
 
 Boxic self-assesses the combined DMN 1.6 document editor, view, evaluator
 and FEEL implementation at Level 3 for `98a5a7d`. The
 [reassessment](https://github.com/koenusz/boxic/blob/main/compatibility/level3/reassessment.md)
 records the scope and evidence. The earlier assessment of `d03588e` stays
-withdrawn. This decision applies only to the unreleased source.
+withdrawn. The 0.5.0 view omits the XML panel. Document provides full property access.
 
 ## Released profile
 
-Boxic DMN 0.4 retains the DMN 1.5 executable and output profile. The
+Boxic DMN 0.5 retains the DMN 1.5 executable and output profile. The
 profile is identified by:
 
 - MODEL: `https://www.omg.org/spec/DMN/20230324/MODEL/`
@@ -18,7 +18,7 @@ profile is identified by:
 - schema root: `DMN15.xsd`
 
 DMN 1.6 input uses the 20240513 MODEL namespace and DMN16.xsd. The evaluator
-supports selected DMN 1.6 constructs, including B-FEEL, implicit conversions
+supports B-FEEL, implicit conversions
 and direct BKM invocation. The writer preserves the 1.5 or 1.6
 source profile. A standalone DMN 1.5 model may explicitly target 1.6 through
 `target_version: "1.6"`. Downgrades and upgrades with imports are rejected.
@@ -40,19 +40,6 @@ elements by namespace and path. It does not evaluate formulas or verify
 every rule about their types. A DMN 1.6 table dash matches
 the declared input values or, without them, non-null inputs (§10.3.2.10).
 DMN 1.5 retains its unrestricted dash when the domain is absent.
-
-## Known limits in 0.4.1
-
-The pinned evaluator corpus uses 1.5 models. Native probes found collisions
-between local and imported decision names, unenforced result constraints
-and missing defaults for unmatched RULE ORDER and OUTPUT ORDER tables.
-A single-output table can retain prohibited name and typeRef attributes
-through 1.6 export even when schema validation succeeds.
-
-Evaluation lacks a documented strict/lenient mode switch. Semantic errors
-may stop evaluation early or produce silent defaults. B-FEEL named list
-calls can yield incorrect values. Validation diagnostics do not provide
-complete runtime error or warning coverage.
 
 ## Public boundaries
 
