@@ -9,6 +9,34 @@ defmodule Boxic.FEEL.UnaryTestsTest do
 
   defp d(value), do: Decimal.new(value)
 
+  test "parse a complete entry with scoped names without invoking a function" do
+    scope = %{"a-b" => d(3), "probe" => fn -> send(self(), :called) end}
+
+    assert {:ok, :wildcard} = Boxic.FEEL.parse_unary_tests(" - ")
+
+    assert {:ok, {:positive, [{:identifier, "a-b"}, {:call, _, []}]}} =
+             Boxic.FEEL.parse_unary_tests("a-b, probe()", scope)
+
+    refute_received :called
+
+    assert {:ok, {:negative, [{:literal, "a,b"}, {:call, _, [_, _]}, {:range, _, _, _, _}]}} =
+             Boxic.FEEL.parse_unary_tests(~S|not("a,b", max(1, 2), [-2..4])|)
+
+    for dialect <- [:feel, :b_feel] do
+      assert {:ok, true} = Boxic.FEEL.evaluate_unary_test("a-b", d(3), scope, dialect: dialect)
+    end
+  end
+
+  test "both dialects reject the same malformed entries as the parser" do
+    for source <- ["", "1,", "not(1,)", "1,,2", "not(1), 2", "[1..", <<255>>] do
+      assert {:error, %Boxic.FEEL.Error{}} = error = Boxic.FEEL.parse_unary_tests(source)
+
+      for dialect <- [:feel, :b_feel] do
+        assert ^error = Boxic.FEEL.evaluate_unary_test(source, d(1), %{}, dialect: dialect)
+      end
+    end
+  end
+
   test "unary lists respect nested calls, negation, ranges, comments and quoted commas" do
     for {test, value, result} <- [
           {"not(1,2)", d(1), false},
@@ -20,11 +48,8 @@ defmodule Boxic.FEEL.UnaryTestsTest do
           {"< 5, null", nil, true},
           {"< 5, 6", nil, nil}
         ] do
+      assert {:ok, _} = Boxic.FEEL.parse_unary_tests(test)
       assert {:ok, ^result} = Boxic.FEEL.evaluate_unary_test(test, value)
-    end
-
-    for invalid <- ["1,", "not(1,)", "1,,2"] do
-      assert {:error, _} = Boxic.FEEL.evaluate_unary_test(invalid, d(1))
     end
   end
 

@@ -5,9 +5,19 @@ defmodule Boxic.FEEL.Diagnostics do
   require Logger
   alias Boxic.FEEL.Error
 
-  @options [:error_mode, :on_diagnostic, :external_functions, :external_function_precedence]
+  @options [
+    :missing_input,
+    :extensions,
+    :error_mode,
+    :on_diagnostic,
+    :external_functions,
+    :external_function_precedence
+  ]
   @type event :: %{severity: :error | :warning, code: atom(), operation: atom()}
-  @type option :: {:error_mode, :strict | :lenient} | {:on_diagnostic, (event() -> term())}
+  @type option ::
+          {:missing_input, :ignore | :report}
+          | {:error_mode, :strict | :lenient}
+          | {:on_diagnostic, (event() -> term())}
 
   @doc false
   def valid_options?(opts, extra) do
@@ -22,11 +32,15 @@ defmodule Boxic.FEEL.Diagnostics do
       mode = Keyword.get(opts, :error_mode, :lenient)
       sink = Keyword.get(opts, :on_diagnostic, &log/1)
 
-      if mode in [:strict, :lenient] and is_function(sink, 1) do
-        Boxic.FEEL.Numeric.run(fn -> scoped(mode, sink, fun) end)
+      missing = Keyword.get(opts, :missing_input, :ignore)
+
+      if mode in [:strict, :lenient] and is_function(sink, 1) and missing in [:ignore, :report] do
+        Boxic.FEEL.Extension.run(Keyword.get(opts, :extensions, []), fn ->
+          Boxic.FEEL.Numeric.run(fn -> scoped(mode, sink, missing, fun) end)
+        end)
       else
         {:error,
-         Error.new(:invalid_option, "expected :strict or :lenient and a unary diagnostic handler")}
+         Error.new(:invalid_option, "invalid diagnostic mode, missing-input option or handler")}
       end
     else
       {:error, {:invalid_options, opts}}
@@ -40,9 +54,15 @@ defmodule Boxic.FEEL.Diagnostics do
       else: Boxic.FEEL.Semantics.with_profile(nil, fn -> run(opts, fun) end)
   end
 
-  defp scoped(mode, sink, fun) do
+  @doc false
+  def missing_input do
+    if match?({_, _, _, :report}, Process.get(__MODULE__)),
+      do: report(:missing_input, :identifier)
+  end
+
+  defp scoped(mode, sink, missing, fun) do
     token = make_ref()
-    prior = Process.put(__MODULE__, {token, mode, sink})
+    prior = Process.put(__MODULE__, {token, mode, sink, missing})
 
     try do
       case fun.() do
@@ -67,7 +87,7 @@ defmodule Boxic.FEEL.Diagnostics do
       nil ->
         log(event)
 
-      {token, mode, sink} ->
+      {token, mode, sink, _} ->
         sink.(event)
         if mode == :strict and severity == :error, do: throw({__MODULE__, token})
     end

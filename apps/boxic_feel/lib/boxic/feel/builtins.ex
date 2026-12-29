@@ -771,6 +771,18 @@ defmodule Boxic.FEEL.Builtins do
   @optional_tail ~w(substring replace matches string_join sublist floor ceiling
                     round_up round_down round_half_up round_half_down time)
 
+  def names, do: @builtins
+
+  def parameters(name) do
+    case signatures(name) do
+      [head | _] = names when is_binary(head) -> [names]
+      [] -> [[]]
+      alternatives -> alternatives
+    end
+  end
+
+  def optional_tail?(name), do: name in @optional_tail
+
   defp named_values(name, parameters, supplied) do
     formals =
       cond do

@@ -6,6 +6,7 @@ defmodule Boxic.FEEL.Types do
     Builtins,
     Diagnostics,
     Duration,
+    Extension,
     ExternalFunctions,
     Function,
     OrderedContext,
@@ -115,6 +116,7 @@ defmodule Boxic.FEEL.Types do
     cond do
       name in @primitives -> {name, rest}
       item = find_type(context, name) -> {{:named, item}, rest}
+      Extension.lookup(name) -> {name, rest}
       true -> throw(:invalid_type)
     end
   end
@@ -239,34 +241,104 @@ defmodule Boxic.FEEL.Types do
 
   defp primitive(value) do
     case Boxic.FEEL.Semantics.kind(value) do
-      nil -> :unknown
-      kind -> Atom.to_string(kind)
+      nil ->
+        case Extension.owner(value) do
+          {_, d} -> d.name
+          nil -> :unknown
+        end
+
+      kind ->
+        Atom.to_string(kind)
+    end
+  end
+
+  # Static analysis uses the same overload selection and lexical inference
+  # as structural function tests. Keep diagnostics local to this traversal.
+  def analyze(source, declarations, context) do
+    types =
+      Map.new(declarations, fn {name, declaration} ->
+        {name, if(is_binary(declaration), do: resolve(declaration, context), else: :invalid)}
+      end)
+
+    if Enum.any?(types, fn {name, t} -> not is_binary(name) or name == "" or t == :invalid end) do
+      {:error,
+       Boxic.FEEL.Error.new(:invalid_type, "expected string names and FEEL type declarations")}
+    else
+      names = Map.new(types, fn {name, t} -> {name, shape(t)} end)
+
+      with {:ok, ast} <- Boxic.FEEL.parse(source, names) do
+        analyze_tree(ast, types, Map.merge(names, context))
+      end
+    end
+  end
+
+  defp shape({:context, fields}), do: Map.new(fields, fn {k, t} -> {k, shape(t)} end)
+  defp shape({:list, t}), do: [shape(t)]
+  defp shape(_), do: nil
+
+  defp analyze_tree(ast, types, context) do
+    token = make_ref()
+    bindings = Map.merge(types, %{closure: context, analysis: token})
+
+    try do
+      type = public_type(infer(ast, bindings))
+      diagnostics = Process.get(token, []) |> Enum.reverse() |> Enum.uniq()
+
+      {:ok,
+       %{
+         type: type,
+         diagnostics: diagnostics,
+         references: Boxic.FEEL.References.collect(ast, context)
+       }}
+    after
+      Process.delete(token)
+    end
+  end
+
+  defp public_type(t) when is_binary(t), do: t
+  defp public_type({kind, t}) when kind in [:range, :list], do: {kind, public_type(t)}
+
+  defp public_type({:context, fields}),
+    do: {:context, Map.new(fields, fn {k, t} -> {k, public_type(t)} end)}
+
+  defp public_type({:function, params, result}),
+    do: {:function, Enum.map(params, &public_type/1), public_type(result)}
+
+  defp public_type({:closure, params, body, scope}) do
+    args = Enum.map(params, fn {_, t} -> resolve(t || "Any", scope.closure) end)
+    local = Map.merge(scope, Map.new(Enum.zip(Enum.map(params, &elem(&1, 0)), args)))
+    {:function, Enum.map(args, &public_type/1), public_type(infer(body, local))}
+  end
+
+  defp public_type(_), do: :unknown
+
+  defp issue(%{analysis: token}, code, subject) do
+    diagnostic = %{code: code, subject: subject}
+    Process.put(token, [diagnostic | Process.get(token, [])])
+    :unknown
+  end
+
+  defp issue(_, _, _), do: :unknown
+
+  # Expose only scalar names. Internal closure types can contain host data.
+  def infer_scalar(ast, context) do
+    case infer(ast, %{closure: context}) do
+      name when is_binary(name) -> name
+      _ -> :unknown
     end
   end
 
   # Infer signatures without executing the body, including either branch of
   # an if and registered host functions. Keep the lexical scope on nested calls.
   defp infer({:call, callee, args}, bindings) do
-    case callable(callee, bindings) do
-      {:builtin, name} ->
-        with {:ok, ordered} <- Builtins.normalize_args(name, args) do
-          infer_builtin(name, ordered, bindings)
-        else
-          _ -> :unknown
-        end
+    target = callable(callee, bindings)
+    result = call_type(target, args, bindings)
 
-      {:closure, _, _, _} = closure ->
-        closure_result(closure, args, bindings)
-
-      {:registered, entry} ->
-        registered_result(entry, args, bindings)
-
-      {:function, params, type} ->
-        if compatible_call?(args, params, bindings), do: type, else: :unknown
-
-      _ ->
-        :unknown
+    if result == :unknown and Map.has_key?(bindings, :analysis) do
+      report_call(target, callee, args, bindings)
     end
+
+    result
   end
 
   defp infer({:alternatives, branches, _dependencies}, bindings),
@@ -275,8 +347,16 @@ defmodule Boxic.FEEL.Types do
   defp infer({:declared, type}, _), do: type
   defp infer({:function, params, body}, bindings), do: {:closure, params, body, bindings}
 
-  defp infer({:unary, :negate, expr}, bindings), do: infer(expr, bindings)
-  defp infer({:unary, :not, _}, _), do: "boolean"
+  defp infer({:unary, :negate, expr}, bindings) do
+    type = infer(expr, bindings)
+
+    if Map.has_key?(bindings, :analysis) and
+         type in ["string", "boolean", "date", "time", "date_time"],
+       do: issue(bindings, :invalid_operands, :negate),
+       else: type
+  end
+
+  defp infer({:unary, :not, expr}, bindings), do: boolean_type([expr], bindings)
   defp infer({:literal, value}, _), do: value_type(value)
   defp infer(nil, _), do: "Null"
 
@@ -295,7 +375,8 @@ defmodule Boxic.FEEL.Types do
 
           :error ->
             case Builtins.resolve(key) do
-              {:ok, nil} -> :unknown
+              {:ok, nil} when is_map_key(bindings, :dynamic_row) -> :unknown
+              {:ok, nil} -> issue(bindings, :unknown_name, key)
               {:ok, fun} -> fun
             end
         end
@@ -303,6 +384,16 @@ defmodule Boxic.FEEL.Types do
   end
 
   defp infer({:if, condition, yes, no}, bindings) do
+    if Map.has_key?(bindings, :analysis) do
+      infer(condition, bindings)
+      # Inspect the unselected branch too without changing the predicted type.
+      case known(condition, bindings) do
+        {:literal, true} -> infer(no, bindings)
+        {:literal, _} -> infer(yes, bindings)
+        _ -> :ok
+      end
+    end
+
     case known(condition, bindings) do
       {:literal, true} -> infer(yes, bindings)
       {:literal, _} -> infer(no, bindings)
@@ -310,8 +401,14 @@ defmodule Boxic.FEEL.Types do
     end
   end
 
-  defp infer({:path, expr, key}, bindings),
-    do: property(infer(expr, bindings), key, bindings.closure)
+  defp infer({:path, expr, key}, bindings) do
+    source = infer(expr, bindings)
+
+    case property(source, key, bindings.closure) do
+      :unknown when source not in [:unknown, "Any"] -> issue(bindings, :unknown_property, key)
+      type -> type
+    end
+  end
 
   defp infer({:descendant, expr, key}, bindings) do
     case infer(expr, bindings) do
@@ -332,10 +429,17 @@ defmodule Boxic.FEEL.Types do
 
   defp infer({:unary_test, _, expr}, bindings), do: {:range, infer(expr, bindings)}
   defp infer({:sequence, first, _}, bindings), do: {:list, infer(first, bindings)}
-  defp infer({:quantifier, _, _, _, _}, _), do: "boolean"
-  defp infer({:between, _, _, _}, _), do: "boolean"
-  defp infer({:in, _, _}, _), do: "boolean"
-  defp infer({:instance_of, _, _}, _), do: "boolean"
+
+  defp infer({:quantifier, _, key, source, body}, bindings) do
+    if Map.has_key?(bindings, :analysis),
+      do: infer(body, Map.put(bindings, key, element(infer(source, bindings))))
+
+    "boolean"
+  end
+
+  defp infer({:between, a, b, c}, bindings), do: boolean_type([a, b, c], bindings)
+  defp infer({:in, a, b}, bindings), do: boolean_type([a, b], bindings)
+  defp infer({:instance_of, a, _}, bindings), do: boolean_type([a], bindings)
 
   defp infer({:for, key, source, body}, bindings),
     do: infer({:for, [{key, source}], body}, bindings)
@@ -346,13 +450,18 @@ defmodule Boxic.FEEL.Types do
         Map.put(scope, name, element(infer(source, scope)))
       end)
 
-    {:list, infer(body, scope)}
+    {:list, infer(body, Map.put(scope, "partial", {:list, "Any"}))}
   end
 
   defp infer({:context, entries}, bindings) do
     {named, result} = Enum.split_with(entries, fn {name, _} -> not is_nil(name) end)
 
-    case Boxic.FEEL.ContextOrder.order(named, bindings.closure) do
+    outer =
+      if Map.has_key?(bindings, :analysis),
+        do: Map.merge(bindings.closure, bindings),
+        else: bindings.closure
+
+    case Boxic.FEEL.ContextOrder.order(named, outer) do
       {:ok, ordered} ->
         {type, scope} = infer_fields(ordered, bindings)
 
@@ -362,21 +471,96 @@ defmodule Boxic.FEEL.Types do
         end
 
       :cycle ->
-        :unknown
+        issue(bindings, :cyclic_context, :context)
     end
   end
 
   defp infer({:list, items}, bindings),
     do: {:list, BuiltinTypes.common(Enum.map(items, &infer(&1, bindings)))}
 
-  defp infer({:binary, op, _, _}, _) when op in [:eq, :neq, :lt, :gt, :lte, :gte, :and, :or],
-    do: "boolean"
+  defp infer({:binary, op, a, b}, bindings)
+       when op in [:eq, :neq, :lt, :gt, :lte, :gte, :and, :or],
+       do: boolean_type([a, b], bindings)
 
   defp infer({:binary, op, a, b}, bindings) do
-    arithmetic(op, infer(a, bindings), infer(b, bindings), BFEEL.enabled?(bindings.closure))
+    left = infer(a, bindings)
+    right = infer(b, bindings)
+
+    type =
+      case Extension.lookup(left) || Extension.lookup(right) do
+        {_, d} -> if {op, left, right} in d.operators, do: d.name, else: :unknown
+        nil -> arithmetic(op, left, right, BFEEL.enabled?(bindings.closure))
+      end
+
+    if type == :unknown and left not in [:unknown, "Any"] and right not in [:unknown, "Any"],
+      do: issue(bindings, :invalid_operands, op),
+      else: type
   end
 
   defp infer(_, _), do: :unknown
+
+  defp boolean_type(nodes, bindings) do
+    if Map.has_key?(bindings, :analysis), do: Enum.each(nodes, &infer(&1, bindings))
+    "boolean"
+  end
+
+  defp call_type(target, args, bindings) do
+    case target do
+      {:builtin, name} ->
+        with {:ok, ordered} <- Builtins.normalize_args(name, args) do
+          infer_builtin(name, ordered, bindings)
+        else
+          _ -> :unknown
+        end
+
+      {:closure, _, _, _} = closure ->
+        closure_result(closure, args, bindings)
+
+      {:constructor, d} ->
+        types =
+          Enum.map(args, fn arg ->
+            case infer(arg, bindings) do
+              {:context, _} -> "context"
+              type -> type
+            end
+          end)
+
+        if types in d.signatures, do: d.name, else: :unknown
+
+      {:registered, entry} ->
+        registered_result(entry, args, bindings)
+
+      {:function, params, type} ->
+        if compatible_call?(args, params, bindings), do: type, else: :unknown
+
+      _ ->
+        :unknown
+    end
+  end
+
+  defp report_call(:unknown, {:identifier, name}, _, bindings),
+    do: issue(bindings, :unknown_function, name)
+
+  defp report_call(target, callee, args, bindings) do
+    subject =
+      case callee do
+        {:identifier, name} -> name
+        _ -> :function
+      end
+
+    case target do
+      {:builtin, id} ->
+        code =
+          if Boxic.FEEL.Catalog.accepts_arity?(id, length(args)),
+            do: :invalid_arguments,
+            else: :arity_error
+
+        issue(bindings, code, subject)
+
+      _ ->
+        issue(bindings, :invalid_arguments, subject)
+    end
+  end
 
   # Select the syntax of a known position before combining element types.
   # Unknown positions still use the common type of the whole collection.
@@ -400,6 +584,9 @@ defmodule Boxic.FEEL.Types do
         {:context, fields} -> fields
         _ -> %{}
       end
+
+    bindings =
+      if item in [:unknown, "Any"], do: Map.put(bindings, :dynamic_row, true), else: bindings
 
     scope = bindings |> Map.merge(fields) |> Map.put("item", item)
 
@@ -566,7 +753,10 @@ defmodule Boxic.FEEL.Types do
         fun
 
       :error ->
-        infer(expr, bindings)
+        case {infer(expr, Map.delete(bindings, :analysis)), Extension.lookup(name)} do
+          {:unknown, {_, d}} -> {:constructor, d}
+          {type, _} -> type
+        end
     end
   end
 
@@ -797,7 +987,13 @@ defmodule Boxic.FEEL.Types do
   defp property(t, "timezone", _) when t in ~w(time date_time), do: "string"
   defp property("year_month", key, _) when key in ~w(years months value), do: "number"
   defp property("day_time", key, _) when key in ~w(days hours minutes seconds value), do: "number"
-  defp property(_, _, _), do: :unknown
+
+  defp property(type, key, _) do
+    case Extension.lookup(type) do
+      {_, d} -> Map.get(d.properties, key, :unknown)
+      nil -> :unknown
+    end
+  end
 
   defp descendants({:context, fields}, key) do
     Enum.flat_map(fields, fn {k, t} ->

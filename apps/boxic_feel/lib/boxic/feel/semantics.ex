@@ -114,7 +114,12 @@ defmodule Boxic.FEEL.Semantics do
     end
   end
 
-  def equal(_left, _right), do: nil
+  def equal(left, right) do
+    case Boxic.FEEL.Extension.compare(left, right) do
+      :not_comparable -> nil
+      order -> order == :eq
+    end
+  end
 
   @doc "True when the values are equal; false when they are not, or cannot be compared."
   @spec equal?(term(), term()) :: boolean()
@@ -181,7 +186,7 @@ defmodule Boxic.FEEL.Semantics do
   def compare(%Duration{} = left, %Duration{} = right),
     do: ordering(Duration.compare(left, right))
 
-  def compare(_left, _right), do: :not_comparable
+  def compare(left, right), do: Boxic.FEEL.Extension.compare(left, right)
 
   @doc """
   The kind of an ordered value: `:number`, `:string`, `:boolean`, `:date`, `:time`,

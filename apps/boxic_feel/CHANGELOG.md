@@ -5,6 +5,16 @@ All notable changes to `boxic_feel` will be documented in this file.
 The project follows Semantic Versioning. While the package is below version
 1.0.0, breaking changes increment the minor version.
 
+## Unreleased
+
+- Add `references/2`, `references_ast/2` and opt-in missing-input diagnostics.
+- Publish the standard function catalog through `functions/0` and add typed
+  expression analysis through `analyze/3`.
+- Support per-evaluation host types via `Boxic.FEEL.Extension`. Expose
+  scalar inference and extension metadata for editors.
+- Add `Boxic.FEEL.parse_unary_tests/2` for context-aware validation of complete
+  decision-table entries without evaluation.
+
 ## 0.5.0 - 2026-12-29
 
 - Apply DMN 1.6 Table 50 to textual conditionals. Only true selects the
