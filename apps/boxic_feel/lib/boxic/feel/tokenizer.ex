@@ -268,14 +268,11 @@ defmodule Boxic.FEEL.Tokenizer do
 
   defp take_while(<<>>, _predicate, acc), do: {acc, ""}
 
-  # Decimal rejects literals with more than 34 significant digits or an exponent beyond
-  # +-6144, which would otherwise raise. Report them as syntax errors instead, without
-  # echoing an arbitrarily long literal back.
   defp tokenize_number(input, acc) do
     {number, remaining} = take_number(input)
 
-    case Decimal.parse(number) do
-      {%Decimal{} = value, ""} ->
+    case Boxic.FEEL.Numeric.parse(number) do
+      {:ok, value} ->
         tokenize(remaining, [{:number, value} | acc])
 
       _ ->

@@ -23,7 +23,7 @@ defmodule Boxic.FEEL.Diagnostics do
       sink = Keyword.get(opts, :on_diagnostic, &log/1)
 
       if mode in [:strict, :lenient] and is_function(sink, 1) do
-        scoped(mode, sink, fun)
+        Boxic.FEEL.Numeric.run(fn -> scoped(mode, sink, fun) end)
       else
         {:error,
          Error.new(:invalid_option, "expected :strict or :lenient and a unary diagnostic handler")}

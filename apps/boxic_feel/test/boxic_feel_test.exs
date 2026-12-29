@@ -192,7 +192,7 @@ defmodule Boxic.FEELTest do
     assert Enum.map(modes, &Decimal.to_string/1) == ["1", "3"]
 
     assert {:ok, stddev} = Boxic.FEEL.evaluate("stddev([2, 4, 7, 5])")
-    assert Decimal.equal?(stddev, Decimal.new("2.0816659994661"))
+    assert Decimal.equal?(stddev, Decimal.sqrt(Decimal.div(13, 3)))
   end
 
   test "Unicode escapes, regex functions, and canonical string conversion" do
@@ -304,11 +304,39 @@ defmodule Boxic.FEELTest do
     end
   end
 
+  test "FEEL uses 34 digits and ties to even without changing the caller context" do
+    context = %Decimal.Context{precision: 3, rounding: :up}
+
+    Decimal.Context.with(context, fn ->
+      for {expression, expected} <- [
+            {"1.000000000000000000000000000000002 + 5e-34",
+             "1.000000000000000000000000000000002"},
+            {"1.000000000000000000000000000000003 + 5e-34",
+             "1.000000000000000000000000000000004"},
+            {"1 / 3", "0.3333333333333333333333333333333333"},
+            {"mean([1e-22, 3e-22])", "2e-22"},
+            {"sqrt(1e500)", "1e250"},
+            {"1e500 ** 0.5", "1e250"}
+          ] do
+        assert {:ok, result} = Boxic.FEEL.evaluate(expression)
+        assert Decimal.equal?(result, Decimal.new(expected)), expression
+      end
+
+      assert Decimal.Context.get() == context
+    end)
+  end
+
+  test "decimal128 includes the smallest subnormal and bounds the adjusted exponent" do
+    for expr <- ["1e-6176", ~s|number("1e-6176")|] do
+      assert {:ok, %Decimal{coef: 1, exp: -6176}} = Boxic.FEEL.evaluate(expr)
+    end
+
+    assert {:error, %{code: :invalid_syntax}} = Boxic.FEEL.evaluate("99e6144")
+  end
+
   describe "numeric literals beyond the supported range" do
-    # Decimal rejects literals with more than 34 significant digits or a decimal exponent
-    # beyond +-6144. Those must surface as syntax errors, never as raised exceptions.
     for {name, literal} <- [
-          {"a negative exponent below the limit", "1e-6176"},
+          {"a negative exponent below the limit", "1e-6177"},
           {"a positive exponent above the limit", "1e6145"},
           {"an integer with too many digits", String.duplicate("9", 35)},
           {"a decimal with too many digits", "0." <> String.duplicate("1", 40)},

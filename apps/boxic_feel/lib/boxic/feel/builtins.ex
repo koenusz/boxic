@@ -507,7 +507,7 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, stringify_value(value)}
 
       {"number", [value]} when is_binary(value) ->
-        {:ok, value |> Decimal.new() |> finite_number()}
+        parse_number(value, nil, nil)
 
       {"number", [%Decimal{} = value]} ->
         {:ok, finite_number(value)}
@@ -590,7 +590,7 @@ defmodule Boxic.FEEL.Builtins do
   defp decimal_sqrt(%Decimal{} = value) do
     case Decimal.compare(value, Decimal.new(0)) do
       :lt -> {:error, err(:type_error, "value outside function domain")}
-      _ -> {:ok, value |> Decimal.to_float() |> :math.sqrt() |> Decimal.from_float()}
+      _ -> {:ok, Decimal.sqrt(value)}
     end
   end
 
@@ -995,12 +995,7 @@ defmodule Boxic.FEEL.Builtins do
         end)
         |> Decimal.div(Decimal.new(length(values) - 1))
 
-      {:ok,
-       variance
-       |> Decimal.to_float()
-       |> :math.sqrt()
-       |> Decimal.from_float()
-       |> Decimal.round(13, :half_even)}
+      {:ok, Decimal.sqrt(variance)}
     end
   end
 
@@ -1018,8 +1013,8 @@ defmodule Boxic.FEEL.Builtins do
          true <- valid_decimal_marker?(without_grouping, decimal_separator) do
       normalized = replace_decimal_separator(without_grouping, decimal_separator)
 
-      case Decimal.parse(normalized) do
-        {number, ""} -> {:ok, finite_number(number)}
+      case Boxic.FEEL.Numeric.parse(normalized) do
+        {:ok, number} -> {:ok, number}
         _ -> {:error, err(:evaluation_error, "invalid number literal")}
       end
     else
@@ -1107,8 +1102,7 @@ defmodule Boxic.FEEL.Builtins do
       {:ok,
        values
        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
-       |> Decimal.div(Decimal.new(length(values)))
-       |> Decimal.round(14)}
+       |> Decimal.div(Decimal.new(length(values)))}
     else
       {:error, err(:type_error, "mean expects numbers")}
     end

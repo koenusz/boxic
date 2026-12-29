@@ -29,13 +29,13 @@ results =
   |> Runner.execute_all()
 
 counts = Enum.frequencies_by(results, & &1.status)
-IO.inspect(counts, label: "1.6 adaptation against original expectations")
+IO.puts("1.6 adaptation against original expectations #{inspect(counts)}")
 
 differences =
   for %{status: :failed, case: c, actual: actual} <- results,
       do: {c.group, c.id, c.expected, actual}
 
-IO.inspect(differences, label: "Differences")
+IO.puts("Differences #{inspect(differences)}")
 %{passed: 3541, failed: 2, unsupported: 18} = counts
 
 true =

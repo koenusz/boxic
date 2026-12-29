@@ -1157,9 +1157,16 @@ defmodule Boxic.FEEL.Evaluator do
   defp decimal_power(%Decimal{} = base, %Decimal{} = exponent) do
     finite_number(fn ->
       case decimal_integer(exponent) do
-        {:ok, integer} when integer < 0 -> reciprocal_power(base, -integer)
-        {:ok, integer} -> decimal_integer_power(base, integer)
-        :error -> decimal_float_power(base, exponent)
+        {:ok, integer} when integer < 0 ->
+          reciprocal_power(base, -integer)
+
+        {:ok, integer} ->
+          decimal_integer_power(base, integer)
+
+        :error ->
+          if Decimal.equal?(exponent, Decimal.new("0.5")),
+            do: Decimal.sqrt(base),
+            else: decimal_float_power(base, exponent)
       end
     end)
   end

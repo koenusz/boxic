@@ -92,12 +92,7 @@ defmodule Boxic.DMN.XMLData do
     end
   end
 
-  defp parse(text, :number) do
-    case Decimal.parse(text) do
-      {%Decimal{coef: n} = number, ""} when is_integer(n) -> {:ok, number}
-      _ -> :error
-    end
-  end
+  defp parse(text, :number), do: Boxic.FEEL.Numeric.parse(text)
 
   defp parse(text, :date), do: Date.from_iso8601(text)
   defp parse(text, :date_time), do: Boxic.FEEL.DateTime.parse(text)

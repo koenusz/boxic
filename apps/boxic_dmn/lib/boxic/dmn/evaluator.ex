@@ -832,8 +832,8 @@ defmodule Boxic.DMN.Evaluator do
     do: {:ok, value}
 
   defp coerce_type(value, "number", _model) when is_binary(value) do
-    case Decimal.parse(value) do
-      {%Decimal{coef: coef} = number, ""} when is_integer(coef) -> {:ok, number}
+    case Boxic.FEEL.Numeric.parse(value) do
+      {:ok, number} -> {:ok, number}
       _ -> {:error, {:type_error, "number"}}
     end
   end
