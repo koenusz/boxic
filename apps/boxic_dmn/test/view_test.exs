@@ -191,4 +191,18 @@ defmodule Boxic.DMN.ViewTest do
       assert page =~ "<tr><th>[</th><td><code>item &gt; 1</code></td><th>]</th></tr>"
     end
   end
+
+  test "XML 1.0 names containing a middle dot round-trip through the editor and renderer" do
+    xml = """
+    <d·m:definitions xmlns:d·m="https://www.omg.org/spec/DMN/20240513/MODEL/" namespace="urn:test" name="Audit">
+      <d·m:decision name="Rating"><d·m:variable name="Rating"/></d·m:decision>
+    </d·m:definitions>
+    """
+
+    assert {:ok, tree} = Boxic.DMN.Document.read(xml)
+    assert {:ok, emitted} = Boxic.DMN.Document.render(tree)
+    assert {:ok, ^tree} = Boxic.DMN.Document.read(emitted)
+    assert {:ok, page} = Boxic.DMN.View.html(xml)
+    assert page =~ "<span>Rating</span>"
+  end
 end

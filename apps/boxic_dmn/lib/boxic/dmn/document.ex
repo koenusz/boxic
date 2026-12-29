@@ -93,5 +93,11 @@ defmodule Boxic.DMN.Document do
 
   defp valid?({:text, value}, _), do: is_binary(value)
   defp valid?(_, _), do: false
-  defp name?(name), do: Regex.match?(~r/\A[\p{L}_][\p{L}\p{M}\p{N}_.:-]*\z/u, name)
+
+  # Use XML 1.0 NameStartChar and NameChar, including the middle dot in
+  # legal prefixes. The XML parser subsequently checks QName structure.
+  @name_start Boxic.FEEL.XPathCharacters.shorthand(?i)
+  @name_char Boxic.FEEL.XPathCharacters.shorthand(?c)
+  @xml_name Regex.compile!("\\A[#{@name_start}][#{@name_char}]*\\z", "u")
+  defp name?(name), do: Regex.match?(@xml_name, name)
 end

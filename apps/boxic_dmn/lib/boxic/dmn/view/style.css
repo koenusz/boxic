@@ -40,6 +40,7 @@ code,pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap
 table{border-collapse:collapse;width:100%;background:white}
 th,td{border:1px solid #233d4b;text-align:center;padding:10px 12px;min-width:4em;max-width:32em;overflow-wrap:anywhere}
 th{background:#e8eff4;font-weight:550}
+.rules th.in{white-space:pre-wrap}
 th.out{background:#e3f3ed}
 th.note{background:#fff3d8}
 .function>tbody>tr>th{width:3.5em;min-width:3.5em}

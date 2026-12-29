@@ -98,6 +98,13 @@ defmodule ViewCheck do
       <decisionService name="Quote" id="s"><outputDecision href="#total"/><encapsulatedDecision href="#p"/></decisionService>
       <decisionService name="Simple"><outputDecision href="#p"/></decisionService>
       <decision name="Report"><knowledgeRequirement><requiredKnowledge href="#s"/></knowledgeRequirement></decision>
+      <decision name="Whitespace"><variable name="Whitespace" typeRef="number"/>
+        <decisionTable>
+          <input><inputExpression><text>"A  B"</text></inputExpression></input><output/>
+          <rule><inputEntry><text>"A  B"</text></inputEntry><outputEntry><text>2</text></outputEntry></rule>
+          <rule><inputEntry><text>"A B"</text></inputEntry><outputEntry><text>3</text></outputEntry></rule>
+        </decisionTable>
+      </decision>
       <dmndi:DMNDI xmlns:dmndi="https://www.omg.org/spec/DMN/20230324/DMNDI/">
         <dmndi:DMNDiagram>
           <dmndi:DMNEdge dmnElementRef="info"><dmndi:DMNLabel><dmndi:Text>Years at start date</dmndi:Text></dmndi:DMNLabel></dmndi:DMNEdge>
@@ -139,7 +146,9 @@ defmodule ViewCheck do
       for (const title of all(".title")) {
         check(Math.abs(box(title).bottom - box(title.nextElementSibling).top) <= 1, "name box");
       }
-      const [table, nested] = all(".rules");
+      const [table, nested, whitespace] = all(".rules");
+      const [heading, first, second] = Array.from(whitespace.querySelectorAll(".in"), el => el.innerText);
+      check(heading === '"A  B"' && first === heading && second === '"A B"', "literal whitespace");
       check(table.rows[0].cells[0].rowSpan === 2 && table.querySelector("u").innerText === "2", "domains");
       for (const el of table.querySelectorAll(".in+.out,.out+.note")) {
         check(getComputedStyle(el).borderLeftStyle === "double", "column boundary");

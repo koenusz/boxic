@@ -7,6 +7,8 @@ defmodule Boxic.DMN.Document.Checks do
   @drg ~w(decision inputData businessKnowledgeModel decisionService knowledgeSource)
   @logic ~w(literalExpression invocation functionDefinition decisionTable relation context list conditional filter for some every)
   @targets %{
+    "sourceRef" => :any,
+    "targetRef" => :any,
     "requiredInput" => ~w(inputData),
     "requiredDecision" => ~w(decision),
     "requiredKnowledge" => ~w(businessKnowledgeModel decisionService),
@@ -32,7 +34,7 @@ defmodule Boxic.DMN.Document.Checks do
          {:ok, roots} <- read_imports(root, imports) do
       index =
         for {ns, tree} <- roots,
-            node <- children(tree),
+            node <- elements(tree),
             id = attr(node, "id"),
             into: %{},
             do: {{ns, id}, node}
@@ -43,6 +45,8 @@ defmodule Boxic.DMN.Document.Checks do
             index: index,
             ns: ns,
             language: attr(tree, "expressionLanguage"),
+            type_language: attr(tree, "typeLanguage"),
+            types: type_scope(tree, roots),
             imports: MapSet.new(all(tree, "import"), &attr(&1, "namespace")),
             aliases: Map.new(all(tree, "import"), &{attr(&1, "namespace"), name(&1)}),
             bkms: MapSet.new(all(tree, "businessKnowledgeModel"), &name/1),
@@ -78,15 +82,29 @@ defmodule Boxic.DMN.Document.Checks do
     end)
   end
 
+  # Associations may target nested DMNElements, including requirements.
+  # Geometry and extension IDs do not identify elements in the semantic model.
+  defp elements(root) do
+    Stream.unfold([root], fn
+      [] -> nil
+      [node | rest] -> {node, nested(node) ++ rest}
+    end)
+  end
+
+  defp nested(node) do
+    if kind(node) in ["DMNDI", "extensionElements"], do: [], else: children(node)
+  end
+
   defp walk(node, path, env) do
     tag = kind(node)
     env = if tag in @drg and is_nil(env.owner), do: %{env | owner: node}, else: env
-    nested = if tag in ["DMNDI", "extensionElements"], do: [], else: children(node)
+    env = %{env | type_language: attr(node, "typeLanguage") || env.type_language}
 
     checks(tag, node, path, env) ++
       property_checks(node, path) ++
+      type_checks(node, path, env) ++
       reference(node, path, env) ++
-      Enum.flat_map(Enum.with_index(nested), fn {child, i} ->
+      Enum.flat_map(Enum.with_index(nested(node)), fn {child, i} ->
         walk(child, path ++ [kind(child), attr(child, "id") || i], env)
       end)
   end
@@ -123,7 +141,7 @@ defmodule Boxic.DMN.Document.Checks do
             "Supply the referenced element in this document or its imports."
           )
 
-        kind(env.index[id]) not in expected ->
+        expected != :any and kind(env.index[id]) not in expected ->
           issue(
             path,
             :wrong_reference_kind,
@@ -167,7 +185,22 @@ defmodule Boxic.DMN.Document.Checks do
 
   defp checks("definitions", node, path, _) do
     vars = for child <- children(node), kind(child) in @drg, var = one(child, "variable"), do: var
-    distinct(vars, path) ++ distinct(all(node, "itemDefinition"), path)
+    aliases = for item <- all(node, "import"), name(item) != "", do: name(item)
+
+    names =
+      for child <- children(node),
+          kind(child) in ~w(itemDefinition decision inputData businessKnowledgeModel decisionService),
+          do: name(child)
+
+    distinct(vars, path) ++
+      distinct(all(node, "itemDefinition"), path) ++
+      require_rule(
+        Enum.uniq(aliases) == aliases and MapSet.disjoint?(MapSet.new(names), MapSet.new(aliases)),
+        path,
+        :import_name_collision,
+        "6.3.3",
+        "Use an import name distinct from local declarations and other named imports."
+      )
   end
 
   defp checks("inputData", node, path, _) do
@@ -229,13 +262,6 @@ defmodule Boxic.DMN.Document.Checks do
       "7.3.3",
       "Provide one base type, component group or function signature."
     ) ++
-      require_rule(
-        not prefixed_builtin?(base),
-        path,
-        :prefixed_builtin_type,
-        "7.3.3",
-        "Use the unprefixed FEEL built-in type name."
-      ) ++
       distinct(all(node, "itemComponent"), path)
   end
 
@@ -294,6 +320,16 @@ defmodule Boxic.DMN.Document.Checks do
         "Provide a binding formula."
       )
 
+  defp checks("annotation", node, path, _) do
+    require_rule(
+      String.trim(name(node)) != "",
+      path,
+      :missing_annotation_name,
+      "8.3.2",
+      "Name each rule annotation clause."
+    )
+  end
+
   defp checks("decisionTable", node, path, env), do: table(node, path, env.language)
   defp checks(_, _, _, _), do: []
 
@@ -330,14 +366,71 @@ defmodule Boxic.DMN.Document.Checks do
       match?({:ok, _}, URI.new(value))
   end
 
-  defp prefixed_builtin?(base) do
-    case String.split(base, ":", parts: 2) do
-      [_, t] ->
-        t in (~w(number string boolean date time Any) ++
-                ["date and time", "days and time duration", "years and months duration"])
+  @feel_types ~w(number string boolean date time Any Null dateTime dayTimeDuration yearMonthDuration duration) ++
+                ["date and time", "days and time duration", "years and months duration"]
 
-      _ ->
-        false
+  # A non-DMN import (for example an XML Schema) declares a namespace.
+  # Its foreign type system cannot be inspected as a DMN document.
+  defp type_scope(tree, roots) do
+    local = MapSet.new(all(tree, "itemDefinition"), &name/1)
+
+    Enum.reduce(all(tree, "import"), {local, MapSet.new()}, fn item, {types, external} ->
+      prefix = if name(item) == "", do: "", else: name(item) <> "."
+      imported = roots[attr(item, "namespace")]
+
+      if attr(item, "importType") == Boxic.DMN.Compatibility.model_namespace(:dmn_1_6) do
+        names = MapSet.new(all(imported, "itemDefinition"), &(prefix <> name(&1)))
+        {MapSet.union(types, names), external}
+      else
+        {types, MapSet.put(external, name(item))}
+      end
+    end)
+  end
+
+  defp type_checks(node, path, env) do
+    type =
+      if kind(node) == "typeRef",
+        do: value(node),
+        else: attr(node, "typeRef") || attr(node, "outputTypeRef")
+
+    if type && env.type_language in [nil, "https://www.omg.org/spec/DMN/20240513/FEEL/"] do
+      check_type(String.trim(type), path, env.types)
+    else
+      []
+    end
+  end
+
+  defp external_type?(type, external) do
+    case String.split(type, [".", ":"], parts: 2) do
+      [prefix, local] when prefix != "" and local != "" -> MapSet.member?(external, prefix)
+      [local] when local != "" -> MapSet.member?(external, "")
+      _ -> false
+    end
+  end
+
+  defp check_type(type, path, {declared, external}) do
+    cond do
+      type in @feel_types or MapSet.member?(declared, type) ->
+        []
+
+      external_type?(type, external) ->
+        []
+
+      List.last(String.split(type, ":", parts: 2)) in @feel_types ->
+        issue(
+          path,
+          :prefixed_builtin_type,
+          "7.3.3",
+          "Use the unprefixed FEEL built-in type name."
+        )
+
+      true ->
+        issue(
+          path,
+          :unresolved_type,
+          "7.3.3",
+          "Use a built-in type or declare the local or imported type."
+        )
     end
   end
 

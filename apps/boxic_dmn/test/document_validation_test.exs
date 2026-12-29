@@ -183,4 +183,87 @@ defmodule Boxic.DMN.DocumentValidationTest do
     assert {:ok, one} = DMN.evaluate_bkm(copy, "G", [])
     assert Decimal.equal?(one, 1)
   end
+
+  test "Table 8 checks both association endpoints, including nested DMNElements" do
+    xml =
+      doc("""
+        #{decision(~s|<literalExpression id="expr"><text>2</text></literalExpression>|)}
+        <textAnnotation id="note"><text>Result</text></textAnnotation>
+        <association><sourceRef href="#expr"/><targetRef href="#note"/></association>
+      """)
+
+    assert :ok = Document.validate(xml)
+    assert [:unresolved_reference] = errors(String.replace(xml, "#expr", "#missing"))
+    assert [:unresolved_reference] = errors(String.replace(xml, "#note", "#missing"))
+    assert [:undeclared_import] = errors(String.replace(xml, "#note", "urn:other#note"))
+  end
+
+  test "§8.3.2 requires the annotation clause to have a name" do
+    xml =
+      doc(
+        decision("""
+          <decisionTable><output/><annotation name="Basis"/>
+            <rule><outputEntry><text>2</text></outputEntry><annotationEntry><text>OK</text></annotationEntry></rule>
+          </decisionTable>
+        """)
+      )
+
+    assert :ok = Document.validate(xml)
+    assert [:missing_annotation_name] = errors(String.replace(xml, ~s|name="Basis"|, ""))
+    assert [:missing_annotation_name] = errors(String.replace(xml, "Basis", "  "))
+  end
+
+  test "§7.3.3 checks type references in their declaration scope" do
+    item = ~s|<itemDefinition name="X"><typeRef>other.Amount</typeRef></itemDefinition>|
+
+    imported =
+      doc(
+        ~s|<itemDefinition name="Amount"><typeRef>number</typeRef></itemDefinition>|,
+        "urn:other"
+      )
+
+    imports = %{"urn:other" => imported}
+    declaration = ~s|<import name="other" namespace="urn:other" importType="#{@model}"/>|
+    xml = doc(declaration <> item <> String.replace(decision(literal(2)), "number", "X"))
+    assert :ok = Document.validate(xml, imports: imports)
+    assert [:unresolved_type] = errors(doc(item))
+    assert [:unresolved_type] = errors(xml)
+
+    assert {:error, [%{code: :unresolved_type}]} =
+             Document.validate(String.replace(xml, "other.Amount", "other.Missing"),
+               imports: imports
+             )
+
+    collision =
+      xml
+      |> String.replace(~s|name="other"|, ~s|name="X"|)
+      |> String.replace("other.Amount", "X.Amount")
+
+    assert {:error, [%{code: :import_name_collision}]} =
+             Document.validate(collision, imports: imports)
+
+    unqualified =
+      xml
+      |> String.replace(~s|name="other"|, ~s|name=""|)
+      |> String.replace("other.Amount", "Amount")
+
+    assert :ok = Document.validate(unqualified, imports: imports)
+  end
+
+  test "foreign type systems are opaque only within their declared scope" do
+    external =
+      ~s|<import name="other" namespace="urn:external" importType="http://www.w3.org/2001/XMLSchema"/>|
+
+    item = ~s|<itemDefinition name="X"><typeRef>other.Amount</typeRef></itemDefinition>|
+
+    custom =
+      String.replace(item, "<itemDefinition", ~s|<itemDefinition typeLanguage="urn:custom"|)
+
+    assert :ok = Document.validate(doc(custom))
+    assert :ok = Document.validate(doc(external <> item))
+    assert [:unresolved_type] = errors(doc(String.replace(external, "other", "") <> item))
+
+    assert [:unresolved_type] =
+             errors(doc(String.replace(decision(literal(1)), "number", "Missing")))
+  end
 end
