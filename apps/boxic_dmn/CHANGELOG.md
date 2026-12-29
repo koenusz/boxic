@@ -51,7 +51,7 @@ The project follows Semantic Versioning. While the package is below version
 - Enforce result constraints. Evaluate nested boxed expressions and limit
   FIRST output evaluation to the selected rule.
 - Render DMN 1.6 documents as standalone HTML with partial diagrams,
-  boxed logic and the full property tree.
+  and boxed logic. Inspect the property tree separately through Document.
 - Validate requirements across services and BKMs. Preserve annotations,
   order boxed context dependencies and rank compound priority outputs.
 - Validate compound output names, check explicit input domains once per

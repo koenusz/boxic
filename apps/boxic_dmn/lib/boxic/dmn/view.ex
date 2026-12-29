@@ -6,8 +6,8 @@ defmodule Boxic.DMN.View do
   diagram. Select a decision or knowledge model with logic to jump to its
   boxed expression.
 
-  Logic uses nested boxed expressions and rules as rows. The properties
-  section displays the root document's serialized property tree. Supply
+  Logic uses nested boxed expressions and rules as rows. Inspect the full
+  property tree separately with `Boxic.DMN.Document.read/1`. Supply
   declared imports by namespace to render their referenced shapes.
   Missing references stay unresolved. No resources are fetched.
   """
@@ -34,7 +34,7 @@ defmodule Boxic.DMN.View do
   end
 
   def html(%Element{} = root, imports: imports) when is_map(imports) do
-    with {:ok, xml} <- Document.render(root),
+    with {:ok, _xml} <- Document.render(root),
          {:ok, documents} <- Document.Checks.read_imports(root, imports) do
       title = escape(name(root))
       # Use document positions for navigation, never user-provided HTML ids.
@@ -62,9 +62,6 @@ defmodule Boxic.DMN.View do
         "</p></header>",
         Requirements.render(root, anchors, documents),
         if(logic == [], do: [], else: ["<h2>Decision logic</h2>", logic]),
-        "<details><summary>Model properties</summary><pre>",
-        escape(xml),
-        "</pre></details>",
         "</main></body></html>"
       ]
 

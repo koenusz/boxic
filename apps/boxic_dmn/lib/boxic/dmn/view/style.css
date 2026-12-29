@@ -5,8 +5,8 @@ header{border-top:5px solid #08786d;padding:25px 0 16px}
 header small{font-weight:750;color:#08786d;letter-spacing:.13em}
 h1{font:600 clamp(28px,4vw,46px)/1.16 Georgia,serif;margin:8px 0;overflow-wrap:anywhere}
 p{margin:6px 0;color:#526878;overflow-wrap:anywhere}
-h2,summary{font-size:18px;margin:32px 0 16px;font-weight:650}
-figure,.logic,details{margin:12px 0;background:white;break-inside:avoid}
+h2{font-size:18px;margin:32px 0 16px;font-weight:650}
+figure,.logic{margin:12px 0;background:white;break-inside:avoid}
 figure{padding:24px;overflow:auto}
 .edge,.single,.members{display:flex;align-items:center;justify-content:safe center}
 .edge:has(figcaption){display:grid;grid-template-columns:clamp(175px,28vw,282px) clamp(65px,12vw,130px) clamp(175px,28vw,282px)}
@@ -36,7 +36,7 @@ figcaption{flex-basis:100%;grid-column:1/-1;text-align:center;white-space:pre-wr
 .logic{overflow:auto;padding:1px}
 .title{font-weight:650;padding:8px 14px;border:1px solid;border-bottom:0;width:fit-content;min-width:12em}
 .logic>code,.logic>.inline,.logic>.empty{display:block;border:1px solid;padding:14px}
-code,pre{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+code{font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 table{border-collapse:collapse;width:100%;background:white}
 th,td{border:1px solid #233d4b;text-align:center;padding:10px 12px;min-width:4em;max-width:32em;overflow-wrap:anywhere}
 th{background:#e8eff4;font-weight:550}
@@ -52,8 +52,6 @@ th.note{background:#fff3d8}
 td:has(>table){padding:0}
 .inline{display:flex;gap:6px;justify-content:center;align-items:center}
 .empty{font-style:italic;color:#526878}
-details{padding:15px 20px;margin-top:32px}
-summary{cursor:pointer;margin:0}
 @media print{body{background:white}main{padding:0}.edge,.single{padding:10px}th,td{padding:5px}}
 @media screen and (max-width:560px){
   .edge,.edge:has(figcaption){display:grid;grid-template-columns:minmax(0,1fr) 54px minmax(0,1fr);padding:16px 8px}

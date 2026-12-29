@@ -14,8 +14,9 @@ tree and call Document.render/1 to validate and serialize the result.
 with business context and authority associations this way.
 
 [View.html/1](../../apps/boxic_dmn/lib/boxic/dmn/view.ex) accepts the same
-tree or XML. The Model properties disclosure includes the complete
-serialized tree, including explicit attributes without graphical notation.
+tree or XML and displays diagrams and boxed logic. In the map below,
+properties refer to the separate Document tree. Use Document.render/1 to
+display the complete serialized XML, including non-graphical attributes.
 Schema defaults omitted in the XML stay implicit. The editor checks the
 packaged 1.6 schema. Semantic validation of the executable subset is a
 separate operation.

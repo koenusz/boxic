@@ -5,6 +5,17 @@ defmodule Boxic.DMN.ViewTest do
   defp doc(body),
     do: ~s|<definitions xmlns="#{@ns}" name="Risk" namespace="urn:model">#{body}</definitions>|
 
+  test "the view omits the properties panel and raw model metadata" do
+    xml = doc("<description>Internal model notes</description>")
+    assert {:ok, page} = View.html(xml)
+    assert page =~ "<h1>Risk</h1>"
+    refute page =~ "<details"
+    refute page =~ "Internal model notes"
+    assert {:ok, tree} = Document.read(xml)
+    assert {:ok, rendered} = Document.render(tree)
+    assert rendered =~ "Internal model notes"
+  end
+
   test "escaped labels, local references, partial diagrams and service membership" do
     xml =
       doc("""

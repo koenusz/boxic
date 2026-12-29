@@ -18,7 +18,8 @@ documents =
          {:ok, encoded} <- Document.render(tree),
          {:ok, ^tree} <- Document.read(encoded),
          {:ok, html} <- Boxic.DMN.View.html(tree),
-         true <- String.contains?(html, "<summary>Model properties</summary>") do
+         true <- String.contains?(html, "<header>"),
+         false <- String.contains?(html, "<details") do
       {path, tree}
     else
       {:error, reason} ->

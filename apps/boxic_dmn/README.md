@@ -180,8 +180,9 @@ starting with the document namespace. Use `load_xml/2` separately to
 check whether the executable model can be loaded.
 
 Pass a 1.6 XML binary or edited tree to `Boxic.DMN.View.html/1` for a
-standalone page with partial decision requirements diagrams, boxed logic
-and the serialized properties. Layout is generated. The first diagram
+standalone page with partial decision requirements diagrams and boxed logic.
+Inspect the property tree separately with `Document.read/1`.
+Layout is generated. The first diagram
 supplies label overrides. To display directly imported elements, pass
 `imports: %{"urn:prices" => prices_xml}` to `Boxic.DMN.View.html/2`. Values
 can be XML binaries or document trees. The view leaves missing imports
