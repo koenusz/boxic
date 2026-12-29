@@ -85,6 +85,7 @@ defmodule BoxicDmn.MixProject do
         "Public API": [
           Boxic.DMN,
           Boxic.DMN.Document,
+          Boxic.DMN.View,
           Boxic.DMN.XML.Element,
           Boxic.DMN.XMLData,
           Boxic.DMN.Authoring.DecisionTable,

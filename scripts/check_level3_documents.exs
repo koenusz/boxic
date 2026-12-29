@@ -15,7 +15,9 @@ Enum.each(paths, fn path ->
 
   with {:ok, tree} <- Document.read(xml),
        {:ok, encoded} <- Document.render(tree),
-       {:ok, ^tree} <- Document.read(encoded) do
+       {:ok, ^tree} <- Document.read(encoded),
+       {:ok, html} <- Boxic.DMN.View.html(tree),
+       true <- String.contains?(html, "<summary>Model properties</summary>") do
     :ok
   else
     {:error, reason} ->
