@@ -57,8 +57,11 @@ defmodule Boxic.DMN.ContextOrder do
 
   defp project(%Model.DecisionTable{} = table, scope) do
     [
-      Enum.map(table.inputs, &parse(&1.expression, scope)),
-      Enum.map(table.outputs, &parse(&1.default_output, scope)),
+      Enum.map(table.inputs, &[parse(&1.expression, scope), unary(&1.allowed_values, scope)]),
+      Enum.map(
+        table.outputs,
+        &[parse(&1.default_output, scope), unary(&1.allowed_values, scope)]
+      ),
       Enum.map(table.rules, fn rule ->
         [
           Enum.map(rule.input_entries, &unary(&1, scope)),

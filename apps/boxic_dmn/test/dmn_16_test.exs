@@ -26,6 +26,34 @@ defmodule Boxic.DMN16Test do
     end
   end
 
+  test "table dash uses the input domain and selected outputs obey their unary tests" do
+    for {input, domain, output, expected} <- [
+          {"null", "", "2", nil},
+          {"null", "null, 1", "2", 2},
+          {"5", "[1..4]", "2", nil},
+          {"3", "[1..4]", "2", 2},
+          {"3", "[1..4]", "9", nil}
+        ] do
+      values = if domain == "", do: "", else: "<inputValues><text>#{domain}</text></inputValues>"
+
+      table = """
+      <decisionTable>
+        <input><inputExpression><text>#{input}</text></inputExpression>#{values}</input>
+        <output><outputValues><text>[1..3]</text></outputValues></output>
+        <rule><inputEntry><text>-</text></inputEntry><outputEntry><text>#{output}</text></outputEntry></rule>
+      </decisionTable>
+      """
+
+      model = load!(boxed_decision(table))
+
+      assert {:ok, value} =
+               Boxic.DMN.evaluate(model, "Result", %{}, on_diagnostic: &send(self(), &1))
+
+      if expected, do: assert(Decimal.equal?(value, expected)), else: assert(is_nil(value))
+      if output == "9", do: assert_received(%{code: :type_error})
+    end
+  end
+
   defp load!(body, definitions_attributes \\ "") do
     assert {:ok, model} = Boxic.DMN.load_xml(document(body, definitions_attributes))
     model

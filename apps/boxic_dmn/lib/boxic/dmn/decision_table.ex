@@ -15,12 +15,16 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   defp apply_hits([], table, context, convert),
-    do: evaluate_default_outputs(table.outputs, {context, convert})
+    do: evaluate_default_outputs(table.outputs, {context, convert, :check})
 
   defp apply_hits(matches, table, context, convert) do
     selected = if table.hit_policy == "FIRST", do: Enum.take(matches, 1), else: matches
 
-    with {:ok, results} <- evaluate_matched_outputs(selected, table.outputs, {context, convert}),
+    # Ranking already verifies membership and gives a more specific error.
+    domain = if table.hit_policy in ~w(PRIORITY OUTPUT_ORDER), do: :rank, else: :check
+
+    with {:ok, results} <-
+           evaluate_matched_outputs(selected, table.outputs, {context, convert, domain}),
          do: reduce_hit_policy(table, matches, results, context)
   end
 
@@ -174,7 +178,7 @@ defmodule Boxic.DMN.DecisionTable do
   defp evaluate_table_inputs(inputs, context) do
     Enum.reduce_while(inputs, {:ok, []}, fn input, {:ok, values} ->
       case Boxic.FEEL.evaluate(input.expression, context) do
-        {:ok, value} -> {:cont, {:ok, values ++ [value]}}
+        {:ok, value} -> {:cont, {:ok, values ++ [{value, input.allowed_values}]}}
         {:error, _reason} = error -> {:halt, error}
       end
     end)
@@ -192,14 +196,22 @@ defmodule Boxic.DMN.DecisionTable do
 
   defp rule_matches?(rule, input_values, context) do
     Enum.zip(rule.input_entries, input_values)
-    |> Enum.reduce_while({:ok, true}, fn {test, value}, {:ok, true} ->
-      case evaluate_unary_tests(test, value, context) do
+    |> Enum.reduce_while({:ok, true}, fn {test, {value, domain}}, {:ok, true} ->
+      case matches_entry(String.trim(test), value, domain, context) do
         {:ok, true} -> {:cont, {:ok, true}}
         {:ok, false} -> {:halt, {:ok, false}}
         {:error, _reason} = error -> {:halt, error}
       end
     end)
   end
+
+  # §10.3.2.10 gives the dash in a table its own semantics.
+  defp matches_entry("-", value, nil, _), do: {:ok, not is_nil(value)}
+
+  defp matches_entry("-", value, domain, context),
+    do: evaluate_unary_tests(domain, value, context)
+
+  defp matches_entry(test, value, _, context), do: evaluate_unary_tests(test, value, context)
 
   defp evaluate_unary_tests(text, value, context) do
     case Boxic.FEEL.evaluate_unary_test(text, value, context) do
@@ -225,16 +237,34 @@ defmodule Boxic.DMN.DecisionTable do
     end
   end
 
-  defp evaluate_output_entries(entries, outputs, {scope, convert}) do
+  defp evaluate_output_entries(entries, outputs, {scope, convert, domain}) do
     Enum.reduce_while(Enum.zip(entries, outputs), {:ok, []}, fn {expression, output},
                                                                 {:ok, values} ->
       with {:ok, value} <- Boxic.FEEL.evaluate(expression, scope),
-           {:ok, value} <- convert.(value, output.type_ref) do
+           {:ok, value} <- convert.(value, output.type_ref),
+           {:ok, value} <- check_output(domain, output.allowed_values, value, scope) do
         {:cont, {:ok, values ++ [value]}}
       else
         {:error, _reason} = error -> {:halt, error}
       end
     end)
+  end
+
+  defp check_output(:rank, _, value, _), do: {:ok, value}
+  defp check_output(_, nil, value, _), do: {:ok, value}
+
+  defp check_output(:check, tests, value, scope) do
+    case evaluate_unary_tests(tests, value, scope) do
+      {:ok, true} ->
+        {:ok, value}
+
+      {:ok, false} ->
+        Boxic.FEEL.Diagnostics.report(:type_error, :output_values)
+        {:ok, nil}
+
+      error ->
+        error
+    end
   end
 
   defp shape_output([_output], [value]), do: {:ok, value}
