@@ -2,10 +2,11 @@
 
 ## Unreleased Level 3 assessment
 
-A follow-up review found mandatory counterexamples at `d03588e`.
-Boxic has withdrawn that Level 3 assessment. The
-[review and regression tests](https://github.com/koenusz/boxic/blob/main/compatibility/level3/mandatory.md#review-regressions)
-cover the corrections in the unreleased source.
+Boxic self-assesses the combined DMN 1.6 document editor, view, evaluator
+and FEEL implementation at Level 3 for `98a5a7d`. The
+[reassessment](https://github.com/koenusz/boxic/blob/main/compatibility/level3/reassessment.md)
+records the scope and evidence. The earlier assessment of `d03588e` stays
+withdrawn. This decision applies only to the unreleased source.
 
 ## Released profile
 

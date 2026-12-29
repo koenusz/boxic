@@ -357,9 +357,10 @@ policies, invalid aggregations, and invalid decision-service references.
 
 ## Testing and compliance
 
-DMN 1.6 Level 3 remains the target. A follow-up review found mandatory
-counterexamples in `d03588e`, so we withdrew that assessment. The regression
-tests now cover the reported failures.
+Boxic self-assesses the combined document editor, view, evaluator and FEEL
+implementation at **DMN 1.6 Level 3** for unreleased source `98a5a7d`.
+The [reassessment](compatibility/level3/reassessment.md) records the scope,
+interpretations and evidence. This is a project assessment without external certification.
 See the [requirements and limits](compatibility/level3/mandatory.md).
 The [current results](compatibility/level3/README.md)
 cover both TCK revisions and the native DMN 1.6 probes. The newer corpus

@@ -14,13 +14,12 @@ by evidence. Track B-FEEL and interchange separately. Preserve the 1.5 pin.
 
 ## Current verification
 
-**Reopened after review.** We withdrew the assessment at `d03588e`.
-The follow-up review identified errors in decision binding, expression
-evaluation, data conversion and presentation. The
-[regression record](compatibility/level3/mandatory.md#review-regressions)
-links each group to the checks added for `64d8fc6`. The current evidence
-supports those corrections. A new Level 3 claim needs reassessment across
-all applicable provisions.
+**Project assessment · DMN 1.6 Level 3 · `98a5a7d`.** The
+[reassessment](compatibility/level3/reassessment.md) covers the combined
+editor, view, evaluator and FEEL package. The assessment of `d03588e`
+stays withdrawn. The [regression record](compatibility/level3/mandatory.md#review-regressions)
+covers the initial fixes through `64d8fc6`. The reassessment records further
+corrections and verification on clean source.
 
 See the [Level 3 results and limits](compatibility/level3/README.md)
 for the current source, including the native probes, both TCK runs and the

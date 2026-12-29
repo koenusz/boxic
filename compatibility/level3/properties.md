@@ -40,7 +40,7 @@ and diagram geometry. They do not prove every expression is well typed.
 | Tables 8–10 | Association endpoints, direction, group name, annotation content and format | Directional association, dashed group and text annotation. The tree exposes format and references. |
 | Tables 11–14 | Decision variable, logic, requirements, question, answers, owners, organizational units and performance indicators | Decision shape, incoming requirements and named logic box. Business context and references appear in properties. |
 | Tables 15–19 | Invocables, parameters, body, service membership, input variables, source and owner | Invocable shapes, boxed function, expanded service with separate output and internal decisions, collapsed references, input and knowledge source shapes. |
-| Tables 20–22 | Required decisions, inputs, knowledge and authority | Solid filled, dashed open and dashed circular arrowheads respectively. Foreign targets appear as unresolved references. |
+| Tables 20–22 | Required decisions, inputs, knowledge and authority | Solid filled, dashed open and dashed circular arrowheads respectively. Direct imports supplied to the view can resolve foreign targets. Missing targets retain the reference. |
 | Tables 23–24 | Extensions and extension attributes | Properties where admitted by the schema and XML parser. No vendor semantics are inferred. |
 | Tables 25–28 | Unary tests, item definitions, components, collections, constraints, function signatures and information items | Properties, expression cells, parameter names and table domains. |
 | Tables 29–31 | Literal text and language, callee, parameter and binding expression | [Logic](../../apps/boxic_dmn/lib/boxic/dmn/view/logic.ex) displays literal cells and invocation grids. Language and type references are in properties. |
@@ -80,8 +80,9 @@ uses a temporary local test harness. The generated view remains script-free.
 
 The browser check passed at 390, 768 and 1280 CSS pixels. It also checks
 arrow endpoints, label selection across two diagrams and an import whose
-decision ID collides with a local one. The foreign reference stays unresolved
-and its local target remains visible. These checks cover generated layouts.
+decision ID collides with a local one. A missing import leaves the reference unresolved.
+A second, supplied import renders the external decision in its own service
+partition with its own label. These checks cover generated layouts.
 They do not load remote documents, execute the fixture or compare pixel images.
 
 ## Checks and boundaries
@@ -94,7 +95,7 @@ checks 84 nested combinations. The [document check](../../scripts/check_level3_d
 compares all 160 converted property trees and exercises HTML generation.
 
 Layout is generated using the first diagram's label overrides. Original
-geometry, diagrams in other documents and multiple authored layouts are
+geometry and reproduction of multiple authored layouts are
 outside this view. The renderer uses the permitted horizontal layout for
 all tables, including ones with a different preferred orientation (§8.3.1).
 The checks exercise examples of each mechanism. They

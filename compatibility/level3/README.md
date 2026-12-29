@@ -1,7 +1,9 @@
 # DMN 1.6 Level 3 verification
 
-**Status** — The project withdrew the Level 3 assessment for `d03588e`
-after review uncovered mandatory failures. The [regression record](mandatory.md#review-regressions)
+**DMN 1.6 Level 3 · project self-assessment** — The
+[reassessment of `98a5a7d`](reassessment.md) covers the combined document
+editor, generated view, evaluator and FEEL package. The original decision
+for `d03588e` remains withdrawn. The [regression record](mandatory.md#review-regressions)
 describes the fixes and the [property and presentation map](properties.md)
 covers creation and viewing. These results document tested behavior under
 [OMG DMN 1.6](https://www.omg.org/spec/DMN/1.6/PDF) §§2.1–2.2 and clauses 6–8
@@ -10,7 +12,7 @@ and 10. B-FEEL and full interchange are assessed separately.
 ## Results on 2026-12-29
 
 The [original assessment](../audit-1.6/README.md) records the release
-behavior at `7465420`. The latest reports identify clean source `64d8fc6`,
+behavior at `7465420`. The latest reports identify clean source `98a5a7d`,
 Elixir 1.20.0 and OTP 29. The package versions in
 the metadata still identify the previous releases. Use the source commit
 to reproduce these unreleased results.
@@ -25,8 +27,8 @@ result nodes. All 31 former comparison execution errors now pass. The
 18 unsupported results on each revision require Java external functions.
 The checks retain every original case identity and the unsupported set.
 
-Of 1,408 expected-error passes per corpus, 36 yielded an error tuple and
-1,368 more reported an error event. Four produced the null specified by
+Of 1,408 expected-error passes per corpus, 28 yielded an error tuple and
+1,376 more reported an error event. Four produced the null specified by
 Table 76 for an empty product or a sample standard deviation with fewer
 than two values. The regression check limits that exception to the four
 identified cases. In 0092 case 016 the unary function `sqrt` fails the
@@ -42,8 +44,8 @@ two classes. The gate checks case identities and allowance categories.
 Tolerance remains a comparison convention, separate from decimal128
 conformance.
 
-The full umbrella run passed 1,060 checks, including two doctests. The FEEL
-package contributed 791, DMN 245 and the TCK runner 24. These counts are
+The full umbrella run passed 1,093 checks, including two doctests. The FEEL
+package contributed 806, DMN 263 and the TCK runner 24. These counts are
 separate from the two result-node counts above.
 
 ## Native and derived evidence
@@ -63,14 +65,15 @@ separate from the two result-node counts above.
 - [XPath comparisons](check_xpath.exs) agree with Saxon HE on 7,496 of
   7,496 examples of XPath 2.0 pattern matching and replacement. The same
   inputs yielded 1,319 differences at `3b37611`.
-- [Decimal checks](check_decimal.py) verify 128 logarithms, exponentials,
-  square roots and fractional powers using Python Decimal at 100 digits
-  rounded to 34. Separate tests check the half-even tie rule, adjusted
+- [Decimal checks](check_decimal.py) verify 272 results across logarithms,
+  exponentials, square roots, fractional powers and aggregates. The Python
+  Decimal reference includes cancellation and extreme exponents. Separate tests check the half-even tie rule, adjusted
   exponent limits and restoration of the host's Decimal context. These
   samples do not prove correctly rounded results for all possible inputs.
 - The [799 observations](probes.tsv) replay the frozen 1.6 probes. They
   include controls and deliberately invalid inputs. The checker compares
   each observation, with explicit assertions for key corrected behaviors.
+  For C3 the five FEEL paths return 3 without diagnostics under Table 50.
   For C5 the source and AST paths must both return `[2]` without logging
   a type error for the valid filter. This corrects two saved log expectations.
   It removes log timestamps and omits the interleaved parallel log, whose
@@ -125,7 +128,7 @@ separate from the two result-node counts above.
 | R14–18 | Scalar and collection domains, strict stops across dependencies, lenient continuation, language overrides and redacted events have executable witnesses. |
 | R20–29 | Tests cover defaults, FIRST selection, structured unary lists, input and output domains, compound priority ties, output names and extrema of date values. [Lexical tests](../../apps/boxic_feel/test/names_test.exs) exercise scope, token boundaries, whitespace and escapes. [S-FEEL tests](../../apps/boxic_feel/test/simple_grammar_test.exs) group witnesses by §9.2 rules 1–38, including all nine interval delimiter pairs and negative fixtures. |
 | R30–36 | Arithmetic, projection, conversion and local dependency ordering have controls. A missing required input is a host error. An absent bare identifier resolves to null after scope lookup. Boxed and textual contexts use dependency order and report cycles. Binding a string to a number yields null even through aliases. |
-| R37–43 | [FEEL regressions](../../apps/boxic_feel/test/conformance_regression_test.exs) and [diagnostic tests](../../apps/boxic_feel/test/diagnostics_test.exs) cover named binding, quantifiers and language errors. Invalid non-Boolean conditions report an error and yield null in FEEL. |
+| R37–43 | [FEEL regressions](../../apps/boxic_feel/test/conformance_regression_test.exs) and [diagnostic tests](../../apps/boxic_feel/test/diagnostics_test.exs) cover named binding, quantifiers and language errors. Textual FEEL selects the else branch for any condition other than true. See [R42](reassessment.md#interpretations). |
 | R44–50 | XML instance mapping uses explicit type paths. Code-point string operations, [named calls](../../apps/boxic_feel/test/signatures_test.exs), service outputs and nested boxed expressions have examples. The signature matrix checks 100 fixed expected values with positional and reordered named calls in each dialect. The [nesting matrix](../../apps/boxic_dmn/test/boxed_matrix_test.exs) exercises 12 inner expressions in 7 enclosing positions through schema validation, rendering and evaluation. It samples legal positions and does not exhaust arbitrary nesting. Self-referential context entries report a cycle. Recursive BKMs have separate tests. |
 | R51–64 | B-FEEL has separate value and warning witnesses, including named list filtering and division by zero. Clause 11 is outside the Level 3 requirement. |
 | R65–70, R77 | Property access, native writer profiles and invalid single-output attributes have tests. Incomplete models, diagram interchange, extensions and external languages have separate boundaries. See the [ledger](../../apps/boxic_dmn/CONSTRUCT_CAPABILITY_LEDGER.md). |

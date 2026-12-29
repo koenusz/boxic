@@ -1,8 +1,8 @@
 # DMN 1.6 Level 3 mandatory requirements
 
-**Assessment withdrawn · 2026-12-29** — Review of `ea75037` identified
-mandatory counterexamples to the claim for `d03588e`. The changes through
-`64d8fc6` address the reported defects. Full Level 3 remains under review.
+**Level 3 · project self-assessment · 2026-12-29** — See the
+[reassessment of `98a5a7d`](reassessment.md). The earlier assessment of
+`d03588e` remains withdrawn following review of `ea75037`.
 
 ## Review regressions
 
@@ -70,7 +70,7 @@ Use the FEEL rows of the probe archive for Level 3.
 | R30–31 | §§10.2.2, 10.3.2.1–4, Tables 50, 54 | [Decimal oracle](check_decimal.py), [equality tests](../../apps/boxic_feel/test/equality_test.exs) and [temporal values](../../apps/boxic_feel/test/dmn_16_test.exs) distinguish fractional seconds, UTC equivalence and local identity. The eight adaptation differences are explained in the [run record](README.md). |
 | R32–36, R50 | §§10.3.1.4–6, 10.3.2.5–11, 10.3.2.13 | [Name lookup](../../apps/boxic_feel/test/names_test.exs), [context ordering](../../apps/boxic_feel/test/conformance_regression_test.exs), [descendants](../../apps/boxic_feel/test/dmn_16_test.exs) and C5, A07, M, C20–21 cover filters, local scope, absent names and cycles. [BKM recursion](../../apps/boxic_dmn/test/boxic_dmn_test.exs) uses a named callable outside a cyclic context. |
 | R35, R37–38 | §§10.3.2.9, 10.3.2.13.5, Tables 62, 64 | [Type tests](../../apps/boxic_feel/test/types_test.exs), [omitted arguments](../../apps/boxic_feel/test/conformance_regression_test.exs) and [named calls](../../apps/boxic_feel/test/signatures_test.exs) check variance, conversions, null shadowing and reordered arguments. |
-| R39–42 | §§10.3.2.14–15, Table 50 | [Quantifier tests](../../apps/boxic_feel/test/conformance_regression_test.exs) and Q1–Q4, A06, A06b and C3 check cross products, partial results, inactive branches and invalid predicate diagnostics. |
+| R39–42 | §§10.3.2.14–15, Table 50 | [Quantifier tests](../../apps/boxic_feel/test/conformance_regression_test.exs) and Q1–Q4, A06, A06b and C3 check cross products, partial results, inactive branches and the textual fallback for non-Boolean predicates. See [R42](reassessment.md#interpretations) for the boxed distinction. |
 | R45–47 | §§10.3.4.1–3, Tables 73–75 | [Unicode tests](../../apps/boxic_feel/test/conformance_regression_test.exs) count code points. [Boundary checks](check_mandatory.exs) cover separate argument and pattern domains below. |
 | R47 | §§10.3.4.4–11, Tables 76–83 | [Signature matrix](../../apps/boxic_feel/test/signatures_test.exs), [min/max](../../apps/boxic_feel/test/min_max_test.exs), [range relations](../../apps/boxic_feel/test/range_relations_test.exs), [rounding](../../apps/boxic_feel/test/dmn_16_test.exs) and probes F and L supply valid and invalid examples. Agreement of positional and named calls alone cannot establish a correct result. |
 

@@ -7,6 +7,12 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Resolve qualified types and named bindings across imports by FEEL token
+  sequence. Check boxed, BKM and service function signatures in scope.
+- Preserve declared context and output order and check COLLECT SUM overflow.
+- Display supplied imported elements, labels and service partitions in the
+  generated view. Validate imported knowledge and XML list whitespace.
+
 - Separate decision evaluation from caller fields and XML IDs. Preserve
   declared service inputs and explicit namespace inputs for imported
   decisions in the DMN 1.5 profile.

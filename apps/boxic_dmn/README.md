@@ -182,7 +182,10 @@ check whether the executable model can be loaded.
 Pass a 1.6 XML binary or edited tree to `Boxic.DMN.View.html/1` for a
 standalone page with partial decision requirements diagrams, boxed logic
 and the serialized properties. Layout is generated. The first diagram
-supplies label overrides and foreign references stay unresolved.
+supplies label overrides. To display directly imported elements, pass
+`imports: %{"urn:prices" => prices_xml}` to `Boxic.DMN.View.html/2`. Values
+can be XML binaries or document trees. The view leaves missing imports
+unresolved and never fetches them.
 
 ```elixir
 {:ok, document} = Boxic.DMN.Document.read(File.read!("decision.dmn"))

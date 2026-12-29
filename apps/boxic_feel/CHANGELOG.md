@@ -7,6 +7,11 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Apply DMN 1.6 Table 50 to textual conditionals. Only true selects the
+  then branch. Preserve context entry order independently of evaluation.
+- Correct singleton function arguments, duration components, interval
+  iteration, decimal aggregates and numeric separator handling.
+
 - Bind filters before evaluating predicates and apply DMN 1.6 comparison
   rules to Booleans and strings with trailing NUL characters.
 - Correct omitted named arguments, higher-order list calls, decimal
