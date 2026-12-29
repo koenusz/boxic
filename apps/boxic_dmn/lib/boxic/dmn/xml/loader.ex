@@ -685,7 +685,7 @@ defmodule Boxic.DMN.XML.Loader do
   defp parse_encapsulated_logic(logic, _kind) do
     expression =
       logic
-      |> nodes("./*[not(local-name()='formalParameter') and not(local-name()='description')]")
+      |> expression_nodes()
       |> List.first()
 
     expression && parse_expression_node(expression)
@@ -751,19 +751,20 @@ defmodule Boxic.DMN.XML.Loader do
     information ++ knowledge
   end
 
+  # Keep expression selection independent of descriptive and association
+  # elements that can precede the logic in the model schema.
+  @metadata_elements ~w(description extensionElements variable question allowedAnswers
+    informationRequirement knowledgeRequirement authorityRequirement supportedObjective
+    impactedPerformanceIndicator decisionMaker decisionOwner usingProcess usingTask
+    formalParameter binding parameter)
+  defp expression_nodes(node) do
+    nodes(node, "./*") |> Enum.reject(&(local_name(&1) in @metadata_elements))
+  end
+
   defp parse_expression(node) do
-    children =
-      nodes(
-        node,
-        "./*[not(local-name()='description') and not(local-name()='question') and not(local-name()='allowedAnswers') and not(local-name()='variable') and not(local-name()='informationRequirement') and not(local-name()='knowledgeRequirement') and not(local-name()='authorityRequirement') and not(local-name()='extensionElements')]"
-      )
-
-    case children do
-      [expression | _] ->
-        parse_expression_node(expression)
-
-      [] ->
-        nil
+    case expression_nodes(node) do
+      [first | _] -> parse_expression_node(first)
+      [] -> nil
     end
   end
 
@@ -810,7 +811,7 @@ defmodule Boxic.DMN.XML.Loader do
           rows:
             Enum.map(nodes(expression, "./*[local-name()='row']"), fn row ->
               Enum.map(
-                nodes(row, "./*[local-name()='literalExpression']"),
+                expression_nodes(row),
                 &parse_expression_node/1
               )
             end)
@@ -821,7 +822,7 @@ defmodule Boxic.DMN.XML.Loader do
           id: attr(expression, "id"),
           items:
             Enum.map(
-              nodes(expression, "./*[local-name()='literalExpression']"),
+              expression_nodes(expression),
               &parse_expression_node/1
             )
         }
@@ -886,30 +887,30 @@ defmodule Boxic.DMN.XML.Loader do
   end
 
   defp parse_invocation(node) do
-    function = node |> nodes("./*[local-name()='literalExpression']") |> List.first()
+    function = parse_expression(node)
 
     %Invocation{
       id: attr(node, "id"),
       type_ref: attr(node, "typeRef"),
-      function: function && parse_expression_node(function),
+      function: function,
       bindings: Enum.map(nodes(node, "./*[local-name()='binding']"), &parse_binding/1)
     }
   end
 
   defp parse_binding(node) do
     parameter = node |> nodes("./*[local-name()='parameter']") |> List.first()
-    expression = node |> nodes("./*[local-name()='literalExpression']") |> List.first()
+    expression = parse_expression(node)
 
     %Binding{
       parameter: parameter && attr(parameter, "name"),
-      expression: expression && parse_expression_node(expression)
+      expression: expression
     }
   end
 
   defp parse_context_entry(node) do
     expression =
       node
-      |> nodes("./*[not(local-name()='variable') and not(local-name()='description')]")
+      |> expression_nodes()
       |> List.first()
 
     %ContextEntry{

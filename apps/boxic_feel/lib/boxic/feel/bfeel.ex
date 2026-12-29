@@ -114,9 +114,13 @@ defmodule Boxic.FEEL.BFEEL do
   or erroneous result is replaced by the default for the type the function returns.
   """
   def builtin(name, args, call) do
+    result =
+      with {:ok, bound} <- Builtins.normalize_args(name, args),
+           do: call.(numeric_only(name, bound))
+
     case Map.fetch(@builtin_types, name) do
-      {:ok, type} -> normalize(call.(numeric_only(name, args)), type)
-      :error -> call.(args)
+      {:ok, type} -> normalize(result, type)
+      :error -> Diagnostics.recover(result, :builtin)
     end
   end
 
@@ -132,18 +136,11 @@ defmodule Boxic.FEEL.BFEEL do
     end
   end
 
-  defp numeric_only(name, [{:named_arg, "list", list}])
-       when name in @numeric_aggregates and is_list(list) do
-    [{:named_arg, "list", Enum.filter(list, &number?/1)}]
-  end
+  defp numeric_only(name, [list]) when name in @numeric_aggregates and is_list(list),
+    do: [Enum.filter(list, &number?/1)]
 
-  defp numeric_only(name, args) when name in @numeric_aggregates do
-    cond do
-      Enum.any?(args, &match?({:named_arg, _, _}, &1)) -> args
-      match?([list] when is_list(list), args) -> [Enum.filter(hd(args), &number?/1)]
-      true -> Enum.filter(args, &number?/1)
-    end
-  end
+  defp numeric_only(name, args) when name in @numeric_aggregates,
+    do: Enum.filter(args, &number?/1)
 
   defp numeric_only(_name, args), do: args
 

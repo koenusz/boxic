@@ -386,6 +386,14 @@ defmodule Boxic.FEEL.Parser do
 
   defp parse_multiplication_tail(left, rest), do: {:ok, left, rest}
 
+  defp parse_unary([:not, :lparen, {:identifier, "negand"}, :colon | rest]) do
+    with {:ok, expr, [:rparen | tail]} <- parse_expression(rest) do
+      {:ok, {:unary, :not, expr}, tail}
+    else
+      _ -> {:error, error(:invalid_syntax, "invalid not invocation")}
+    end
+  end
+
   defp parse_unary([:not | rest]) do
     with {:ok, expr, rest2} <- parse_unary(rest) do
       {:ok, {:unary, :not, expr}, rest2}

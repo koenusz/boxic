@@ -5,8 +5,14 @@ defmodule Boxic.FEEL.Diagnostics do
   require Logger
   alias Boxic.FEEL.Error
 
+  @options [:error_mode, :on_diagnostic, :external_functions, :external_function_precedence]
   @type event :: %{severity: :error | :warning, code: atom(), operation: atom()}
   @type option :: {:error_mode, :strict | :lenient} | {:on_diagnostic, (event() -> term())}
+
+  @doc false
+  def valid_options?(opts, extra) do
+    Keyword.keyword?(opts) and Enum.all?(Keyword.keys(opts), &(&1 in @options or &1 in extra))
+  end
 
   # An opaque reference scopes the strict stop to the evaluation that started it.
   # Nested FEEL calls inside the model share that scope. No state remains in closures.

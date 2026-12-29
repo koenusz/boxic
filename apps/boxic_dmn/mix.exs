@@ -84,6 +84,8 @@ defmodule BoxicDmn.MixProject do
       groups_for_modules: [
         "Public API": [
           Boxic.DMN,
+          Boxic.DMN.Document,
+          Boxic.DMN.XMLData,
           Boxic.DMN.Authoring.DecisionTable,
           Boxic.DMN.AuthoringError,
           Boxic.DMN.Diagnostic,

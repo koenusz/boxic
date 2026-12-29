@@ -8,7 +8,7 @@ defmodule Boxic.DMN.TCK.Reporter do
   alias Boxic.FEEL.Time, as: FeelTime
   alias Boxic.DMN.Compatibility
 
-  @schema_version "2.1"
+  @schema_version "2.2"
   @formats [:csv, :json, :both]
 
   @spec write(list(), map(), keyword()) :: :ok
@@ -113,7 +113,7 @@ defmodule Boxic.DMN.TCK.Reporter do
       feel_package_version: application_version(:boxic_feel),
       dmn_package_version: application_version(:boxic_dmn),
       dmn_tck_commit: tck_commit(opts),
-      dmn_specification_version: "1.6",
+      dmn_specification_version: profile.version,
       dmn_model_namespace: profile.model_namespace,
       feel_namespace: profile.feel_namespace,
       source_commit: source_commit(opts),
@@ -155,7 +155,8 @@ defmodule Boxic.DMN.TCK.Reporter do
       "actual",
       "error",
       "case_file",
-      "compliance_level"
+      "compliance_level",
+      "diagnostics"
     ]
 
     rows =
@@ -189,7 +190,8 @@ defmodule Boxic.DMN.TCK.Reporter do
             json_cell(result.actual),
             json_cell(result.error),
             result.case.metadata[:case_file],
-            result.case.metadata[:compliance_level]
+            result.case.metadata[:compliance_level],
+            json_cell(Map.get(result, :diagnostics, []))
           ]
           |> Enum.map(&csv_escape/1)
           |> Enum.join(",")

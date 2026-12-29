@@ -1,0 +1,56 @@
+defmodule Boxic.DMN.Document do
+  @moduledoc """
+  A property-level editor for DMN 1.6 XML. Use the ordered element tree to
+  inspect or create model associations, authority references, annotations and
+  other properties outside the normalized evaluator. Attributes and child
+  nodes are public fields. Text is represented by `{:text, binary}`.
+
+  Read and render check the packaged XSD. This editor neither resolves
+  imports nor implies executability. Use `Boxic.DMN.load_xml/2` for execution.
+  Comments, processing instructions and lexical formatting are outside this API.
+  """
+  alias Boxic.DMN.XML.{Element, Emitter, SchemaValidator, Tree}
+
+  @doc "Build an element with ordered attributes and children. Validate the whole tree with render/1."
+  @spec element(String.t(), [{String.t(), String.t()}], [Element.child()]) :: Element.t()
+  def element(name, attrs \\ [], children \\ []),
+    do: %Element{name: name, attrs: attrs, children: children}
+
+  @doc "Inspect a schema-valid DMN 1.6 definitions document."
+  @spec read(binary()) :: {:ok, Element.t()} | {:error, term()}
+  def read(xml) do
+    with {:ok, root} <- Tree.parse(xml),
+         :ok <- definitions_root(root),
+         :ok <- SchemaValidator.validate(xml, :dmn_1_6),
+         do: {:ok, root}
+  end
+
+  @doc "Render the edited tree as UTF-8 XML after checking names and schema validity."
+  @spec render(Element.t()) :: {:ok, binary()} | {:error, term()}
+  def render(%Element{} = root) do
+    if valid?(root, 1) do
+      xml = Emitter.emit(root, format: :compact, xml_declaration: false) |> IO.iodata_to_binary()
+      with {:ok, _} <- read(xml), do: {:ok, xml}
+    else
+      {:error, :invalid_document}
+    end
+  rescue
+    _ -> {:error, :invalid_document}
+  end
+
+  defp definitions_root(root) do
+    if List.last(String.split(root.name, ":")) == "definitions",
+      do: :ok,
+      else: {:error, :invalid_definitions_document}
+  end
+
+  defp valid?(%Element{} = node, depth) when depth <= 256 do
+    name?(node.name) and
+      Enum.all?(node.attrs, fn {name, value} -> name?(name) and is_binary(value) end) and
+      Enum.all?(node.children, &valid?(&1, depth + 1))
+  end
+
+  defp valid?({:text, value}, _), do: is_binary(value)
+  defp valid?(_, _), do: false
+  defp name?(name), do: Regex.match?(~r/\A[\p{L}_][\p{L}\p{M}\p{N}_.:-]*\z/u, name)
+end

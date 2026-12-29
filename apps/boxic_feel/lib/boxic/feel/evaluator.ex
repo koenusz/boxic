@@ -82,7 +82,14 @@ defmodule Boxic.FEEL.Evaluator do
     names = Enum.map(entries, &elem(&1, 0))
 
     if length(names) == length(Enum.uniq(names)) do
-      eval_context_entries(entries, context, %{})
+      case Boxic.FEEL.ContextOrder.order(entries, context) do
+        {:ok, ordered} ->
+          eval_context_entries(ordered, context, %{})
+
+        :cycle ->
+          Diagnostics.report(:cyclic_context, :context)
+          {:ok, nil}
+      end
     else
       Diagnostics.report(:duplicate_key, :context)
       {:ok, nil}
@@ -96,13 +103,21 @@ defmodule Boxic.FEEL.Evaluator do
           {:ok, Enum.map(list, fn item -> if is_map(item), do: Map.get(item, key), else: nil end)}
 
         map when is_map(map) ->
-          {:ok, property_value(map, key)}
+          result = property_value(map, key)
+
+          if is_nil(result) and
+               ((not is_struct(map) and not Map.has_key?(map, key)) or is_struct(map, Duration)) do
+            Diagnostics.report(:missing_property, :path)
+          end
+
+          {:ok, result}
 
         {:unary_test_value, operator, _operand} = unary_test
         when operator in [:lt, :lte, :gt, :gte, :eq] ->
           {:ok, property_value(unary_test, key)}
 
         _ ->
+          Diagnostics.report(:missing_property, :path)
           {:ok, nil}
       end
     end
@@ -167,6 +182,10 @@ defmodule Boxic.FEEL.Evaluator do
   def eval({:in, value_ast, tests_ast}, context) do
     with {:ok, value} <- eval(value_ast, context) do
       result = evaluate_in(value, tests_ast, context)
+
+      if result == {:ok, nil} and not BFEEL.enabled?(context),
+        do: Diagnostics.report(:type_error, :in)
+
       if BFEEL.enabled?(context), do: BFEEL.boolean_result(result), else: result
     end
   end
@@ -235,13 +254,11 @@ defmodule Boxic.FEEL.Evaluator do
     with {:ok, source} <- eval(source_ast, context) do
       case source do
         list when is_list(list) ->
-          case kind do
-            :some -> {:ok, Enum.any?(list, &quantifier_match?(&1, var, predicate_ast, context))}
-            :every -> {:ok, Enum.all?(list, &quantifier_match?(&1, var, predicate_ast, context))}
-          end
+          quantify(list, kind, var, predicate_ast, context)
 
         _ ->
-          {:error, error(:type_error, "quantifier source must be a list")}
+          Diagnostics.report(:type_error, :quantifier)
+          {:ok, nil}
       end
     end
   end
@@ -261,16 +278,32 @@ defmodule Boxic.FEEL.Evaluator do
       end
 
       case {callee, BFEEL.enabled?(context)} do
-        {{:builtin, name}, true} -> BFEEL.builtin(name, arg_values, call)
-        {{:builtin, _}, _} -> Diagnostics.recover(call.(arg_values), :builtin)
-        {%Function{}, _} -> Diagnostics.recover(call.(arg_values), :function)
-        _ -> call.(arg_values)
+        {{:builtin, name}, true} ->
+          BFEEL.builtin(name, arg_values, call)
+
+        {{:builtin, name}, _} ->
+          result = with {:ok, args} <- Builtins.normalize_args(name, arg_values), do: call.(args)
+          Diagnostics.recover(result, :builtin)
+
+        {%Function{}, _} ->
+          Diagnostics.recover(call.(arg_values), :function)
+
+        _ ->
+          call.(arg_values)
       end
     end
   end
 
   def eval({:unary, :not, expr}, context) do
     with {:ok, value} <- eval(expr, context) do
+      if value not in [nil, true, false],
+        do:
+          Diagnostics.report(
+            :type_error,
+            :not,
+            if(BFEEL.enabled?(context), do: :warning, else: :error)
+          )
+
       {:ok, if(BFEEL.enabled?(context), do: BFEEL.negate(value), else: feel_not(value))}
     end
   end
@@ -297,13 +330,25 @@ defmodule Boxic.FEEL.Evaluator do
   defp binary_operation(context, op, left, right) do
     bfeel = BFEEL.enabled?(context)
 
-    if op == :div and match?(%Decimal{coef: 0}, right) and not is_nil(left) do
-      Diagnostics.report(:division_by_zero, :div, if(bfeel, do: :warning, else: :error))
-    end
+    cond do
+      op == :div and match?(%Decimal{coef: 0}, right) and
+          (is_struct(left, Decimal) or is_struct(left, Duration)) ->
+        Diagnostics.report(:division_by_zero, :div, if(bfeel, do: :warning, else: :error))
+        if bfeel, do: BFEEL.binary(op, left, right, &eval_binary/3), else: {:ok, nil}
 
-    if bfeel,
-      do: BFEEL.binary(op, left, right, &eval_binary/3),
-      else: Diagnostics.recover(eval_binary(op, left, right), op)
+      bfeel ->
+        BFEEL.binary(op, left, right, &eval_binary/3)
+
+      true ->
+        case eval_binary(op, left, right) do
+          {:ok, nil} when op not in [:and, :or] ->
+            Diagnostics.report(:type_error, op)
+            {:ok, nil}
+
+          result ->
+            Diagnostics.recover(result, op)
+        end
+    end
   end
 
   defp property_value(%Date{} = value, "year"), do: decimal_new(value.year)
@@ -585,13 +630,28 @@ defmodule Boxic.FEEL.Evaluator do
     end
   end
 
-  defp quantifier_match?(item, var, predicate_ast, context) do
-    scoped_context = Map.put(context, var, item)
+  defp quantify(list, kind, var, predicate, context) do
+    decisive = kind == :some
 
-    case eval(predicate_ast, scoped_context) do
-      {:ok, true} -> true
-      _ -> false
-    end
+    Enum.reduce_while(list, {:ok, not decisive}, fn item, {:ok, acc} ->
+      case eval(predicate, Map.put(context, var, item)) do
+        {:ok, ^decisive} ->
+          {:halt, {:ok, decisive}}
+
+        {:ok, value} when is_boolean(value) ->
+          {:cont, {:ok, acc}}
+
+        {:ok, nil} ->
+          {:cont, {:ok, nil}}
+
+        {:ok, _invalid} ->
+          Diagnostics.report(:type_error, :quantifier)
+          {:halt, {:ok, nil}}
+
+        error ->
+          {:halt, error}
+      end
+    end)
   end
 
   defp apply_function(%Function{params: params, body: body, closure: closure}, args) do
@@ -634,25 +694,6 @@ defmodule Boxic.FEEL.Evaluator do
           {:halt, {:error, error}}
       end
     end)
-  end
-
-  defp apply_function({:builtin, "list_replace"} = builtin, args) do
-    if Enum.all?(args, &match?({:named_arg, _, _}, &1)) do
-      values = Map.new(args, fn {:named_arg, name, value} -> {name, value} end)
-
-      cond do
-        Map.keys(values) |> Enum.sort() == ["list", "match", "newItem"] |> Enum.sort() ->
-          apply_function(builtin, [values["list"], values["match"], values["newItem"]])
-
-        Map.keys(values) |> Enum.sort() == ["list", "newItem", "position"] |> Enum.sort() ->
-          apply_function(builtin, [values["list"], values["position"], values["newItem"]])
-
-        true ->
-          {:error, error(:arity_error, "invalid named arguments for list replace")}
-      end
-    else
-      Builtins.invoke("list_replace", args)
-    end
   end
 
   defp apply_function({:builtin, name}, args) do

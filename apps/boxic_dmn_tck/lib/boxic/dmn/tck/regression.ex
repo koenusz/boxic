@@ -28,8 +28,35 @@ defmodule Boxic.DMN.TCK.Regression do
       ["summary", "unsupported"]
     )
     |> require_same_status_cases("unsupported", baseline, current)
+    |> check_diagnostics(current)
     |> Enum.reverse()
   end
+
+  # Table 76 explicitly defines null for empty product and sample standard
+  # deviation of fewer than two numbers. These witnesses have errorResult=true.
+  @specified_nulls [
+    {"0063-feel-stddev-function", "007"},
+    {"0063-feel-stddev-function", "008"},
+    {"0063-feel-stddev-function", "008_a"},
+    {"0094-feel-product-function", "002"}
+  ]
+
+  defp check_diagnostics(errors, %{"results" => rows}) when is_list(rows) do
+    Enum.reduce(rows, errors, fn
+      %{"status" => "passed", "expected_error" => true, "error" => nil} = row, acc ->
+        key = {row["group"], row["id"]}
+        reported = Enum.any?(row["diagnostics"] || [], &(&1["severity"] == "error"))
+
+        if reported or (key in @specified_nulls and is_nil(row["actual"])),
+          do: acc,
+          else: ["missing error diagnostic for #{inspect(key)}" | acc]
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  defp check_diagnostics(errors, _), do: errors
 
   defp value(report, path), do: get_in(report, path)
 

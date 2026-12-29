@@ -83,9 +83,11 @@ defmodule Boxic.DMN.Evaluator do
   def evaluate_bkm(%Model{} = model, bkm_name, arguments, opts) when is_binary(bkm_name) do
     with {:ok, args} <- invocation_arguments(arguments),
          :ok <- Validator.validate(model, for: :evaluation),
-         {:ok, bkm} <- find_bkm(model, bkm_name) do
+         {:ok, id, bkm} <- find_bkm(model, bkm_name),
+         scope = Imports.scope(model, id),
+         {:ok, context} <- attach_external_functions(model_context(scope, %{}), opts) do
       Diagnostics.run(opts, fn ->
-        invoke_bkm_from_feel(model, bkm, model_context(model, %{}), args)
+        invoke_bkm_from_feel(scope, bkm, context, args)
       end)
     end
   end
@@ -102,9 +104,10 @@ defmodule Boxic.DMN.Evaluator do
   def evaluate_service(%Model{} = model, name, arguments, opts) when is_binary(name) do
     with {:ok, args} <- invocation_arguments(arguments),
          :ok <- Validator.validate(model, for: :evaluation),
-         {:ok, context} <- attach_external_functions(model_context(model, %{}), opts),
-         {:ok, service} <- find_service(model, name) do
-      Diagnostics.run(opts, fn -> invoke_decision_service(model, service, context, args) end)
+         {:ok, id, service} <- find_service(model, name),
+         scope = Imports.scope(model, id),
+         {:ok, context} <- attach_external_functions(model_context(scope, %{}), opts) do
+      Diagnostics.run(opts, fn -> invoke_decision_service(scope, service, context, args) end)
     end
   end
 
@@ -112,7 +115,7 @@ defmodule Boxic.DMN.Evaluator do
   def evaluate_service(model, _, _, _), do: {:error, {:invalid_model, model}}
 
   defp attach_external_functions(context, opts) do
-    if Keyword.keyword?(opts),
+    if Diagnostics.valid_options?(opts, []),
       do: external_context(context, opts),
       else: {:error, {:invalid_options, opts}}
   end
@@ -311,7 +314,7 @@ defmodule Boxic.DMN.Evaluator do
   defp evaluate_boxed_quantifier(kind, source, expression, context, model) do
     initial = if kind == :every, do: true, else: false
 
-    Enum.reduce_while(source, {:ok, initial}, fn item, {:ok, _result} ->
+    Enum.reduce_while(source, {:ok, initial}, fn item, {:ok, acc} ->
       case evaluate_expression(
              expression.body,
              Map.put(context, expression.variable, item),
@@ -320,10 +323,14 @@ defmodule Boxic.DMN.Evaluator do
         {:ok, value} when is_boolean(value) ->
           if (kind == :some and value) or (kind == :every and not value),
             do: {:halt, {:ok, value}},
-            else: {:cont, {:ok, value}}
+            else: {:cont, {:ok, acc}}
 
-        {:ok, _value} ->
-          {:halt, {:error, {:type_error, :boolean}}}
+        {:ok, nil} ->
+          {:cont, {:ok, nil}}
+
+        {:ok, _invalid} ->
+          Diagnostics.report(:type_error, :quantifier)
+          {:halt, {:ok, nil}}
 
         {:error, _reason} = error ->
           {:halt, error}
@@ -387,7 +394,7 @@ defmodule Boxic.DMN.Evaluator do
          memo,
          visiting
        ) do
-    with {:ok, dependency} <- fetch_reference(model.decisions, :decision, id) do
+    with {:ok, dependency} <- fetch_reference(model, model.decisions, :decision, id) do
       {scope, local} = reference_scope(model, id, context)
 
       case existing_node_value(local, dependency) do
@@ -409,7 +416,7 @@ defmodule Boxic.DMN.Evaluator do
          memo,
          _visiting
        ) do
-    case fetch_reference(Map.merge(model.bkms, model.decision_services), :knowledge, id) do
+    case fetch_reference(model, Map.merge(model.bkms, model.decision_services), :knowledge, id) do
       {:ok, %BusinessKnowledgeModel{} = bkm} ->
         {scope, local} = reference_scope(model, id, context)
 
@@ -439,7 +446,7 @@ defmodule Boxic.DMN.Evaluator do
          memo,
          _visiting
        ) do
-    with {:ok, input} <- fetch_reference(model.input_data, :input_data, id),
+    with {:ok, input} <- fetch_reference(model, model.input_data, :input_data, id),
          {scope, local} = reference_scope(model, id, context),
          {:ok, value} <- input_value(local, input),
          {:ok, value} <- coerce_type(value, input.variable && input.variable.type_ref, scope) do
@@ -450,21 +457,12 @@ defmodule Boxic.DMN.Evaluator do
   defp resolve_requirement(_model, requirement, _context, _memo, _visiting),
     do: {:error, {:invalid_information_requirement, requirement}}
 
-  defp fetch_reference(_index, kind, id) when not is_binary(id),
-    do: {:error, {:unresolved_reference, kind, id}}
+  defp fetch_reference(model, index, kind, id) do
+    key = if is_binary(id), do: Imports.reference_key(model, id)
 
-  defp fetch_reference(index, kind, id) do
-    case Map.fetch(index, id) do
-      {:ok, value} ->
-        {:ok, value}
-
-      :error ->
-        fragment = id |> String.split("#") |> List.last()
-
-        case Map.fetch(index, fragment) do
-          {:ok, value} -> {:ok, value}
-          :error -> {:error, {:unresolved_reference, kind, id}}
-        end
+    case Map.fetch(index, key) do
+      {:ok, value} when is_binary(id) -> {:ok, value}
+      _ -> {:error, {:unresolved_reference, kind, id}}
     end
   end
 
@@ -591,11 +589,35 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_invocation(%Invocation{} = invocation, context, model) do
-    with %LiteralExpression{text: function_name} when is_binary(function_name) <-
-           invocation.function,
-         {:ok, bkm} <- find_bkm(model, String.trim(function_name)),
-         :ok <- validate_invocation_result_shape(invocation, bkm),
+  defp evaluate_invocation(
+         %Invocation{function: %LiteralExpression{text: name}} = invocation,
+         context,
+         model
+       )
+       when is_binary(name) do
+    case find_bkm(model, String.trim(name)) do
+      {:ok, id, bkm} ->
+        evaluate_bkm_invocation(invocation, bkm, context, Imports.scope(model, id))
+
+      {:error, _} ->
+        evaluate_callable(invocation, context, model)
+    end
+  end
+
+  defp evaluate_invocation(invocation, context, model),
+    do: evaluate_callable(invocation, context, model)
+
+  defp evaluate_callable(invocation, context, model) do
+    with {:ok, callee} <- evaluate_expression(invocation.function, context, model),
+         {:ok, values} <- evaluate_bindings(invocation.bindings, context, model),
+         args = Enum.map(values, fn {name, value} -> {:named_arg, name, {:literal, value}} end),
+         {:ok, result} <- Boxic.FEEL.evaluate_ast({:call, {:literal, callee}, args}, context) do
+      coerce_result(result, invocation.type_ref, model)
+    end
+  end
+
+  defp evaluate_bkm_invocation(invocation, bkm, context, model) do
+    with :ok <- validate_invocation_result_shape(invocation, bkm),
          {:ok, bindings} <- evaluate_bindings(invocation.bindings, context, model),
          :ok <- validate_bkm_arguments(bkm, bindings),
          values = Enum.map(bkm.parameters, &Map.fetch!(bindings, &1.name)),
@@ -667,18 +689,7 @@ defmodule Boxic.DMN.Evaluator do
          {:bkm_argument_mismatch, bkm.name, MapSet.to_list(expected), MapSet.to_list(actual)}}
   end
 
-  defp find_bkm(model, name_or_id) do
-    case Map.fetch(model.bkms, name_or_id) do
-      {:ok, bkm} ->
-        {:ok, bkm}
-
-      :error ->
-        case Enum.find_value(model.bkms, fn {_id, bkm} -> bkm.name == name_or_id && bkm end) do
-          nil -> {:error, {:bkm_not_found, name_or_id}}
-          bkm -> {:ok, bkm}
-        end
-    end
-  end
+  defp find_bkm(model, name), do: find_node(model, model.bkms, name, :bkm_not_found)
 
   defp invoke_decision_service(model, service, outer_context, args) do
     with {:ok, service_context} <- service_arguments(model, service, args, outer_context),
@@ -694,20 +705,8 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp find_service(model, name_or_id) do
-    case Map.fetch(model.decision_services, name_or_id) do
-      {:ok, service} ->
-        {:ok, service}
-
-      :error ->
-        case Enum.find_value(model.decision_services, fn {_id, service} ->
-               service.name == name_or_id && service
-             end) do
-          nil -> {:error, {:decision_service_not_found, name_or_id}}
-          service -> {:ok, service}
-        end
-    end
-  end
+  defp find_service(model, name),
+    do: find_node(model, model.decision_services, name, :decision_service_not_found)
 
   defp service_arguments(model, service, args, outer_context) do
     references = service.input_data ++ service.input_decisions
@@ -878,25 +877,10 @@ defmodule Boxic.DMN.Evaluator do
   end
 
   defp find_item_definition(model, type) do
-    qualified =
-      case String.split(type, ".", parts: 2) do
-        [alias_name, local_name] ->
-          Enum.find_value(model.imports, fn
-            {namespace, %{name: ^alias_name}} ->
-              Map.get(model.item_definitions, namespace <> "#" <> local_name)
-
-            _entry ->
-              nil
-          end)
-
-        _ ->
-          nil
-      end
-
-    qualified ||
-      Enum.find_value(model.item_definitions, fn {_id, definition} ->
-        definition.name == type && definition
-      end)
+    case find_node(model, model.item_definitions, type, :unknown_type) do
+      {:ok, _, definition} -> definition
+      _ -> nil
+    end
   end
 
   defp coerce_duration_kind(duration, "duration"), do: {:ok, duration}
@@ -1066,16 +1050,19 @@ defmodule Boxic.DMN.Evaluator do
     end)
   end
 
-  defp find_decision(model, name) do
+  defp find_decision(model, name),
+    do: find_node(model, model.decisions, name, :decision_not_found)
+
+  defp find_node(model, index, name, error) do
     matches =
-      Enum.filter(model.decisions, fn {id, node} ->
-        id == name or Imports.name(model, id, node.name) == name
+      Enum.filter(index, fn {id, node} ->
+        id == name or (is_binary(node.name) and Imports.name(model, id, node.name) == name)
       end)
 
     case Enum.min_by(matches, fn {id, _} -> {id != name, String.contains?(id, "#"), id} end, fn ->
            nil
          end) do
-      nil -> {:error, {:decision_not_found, name}}
+      nil -> {:error, {error, name}}
       {id, node} -> {:ok, id, node}
     end
   end

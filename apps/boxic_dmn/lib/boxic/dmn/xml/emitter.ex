@@ -75,11 +75,14 @@ defmodule Boxic.DMN.XML.Emitter do
     |> String.replace("&", "&amp;")
     |> String.replace("<", "&lt;")
     |> String.replace(">", "&gt;")
+    |> String.replace("\r", "&#13;")
   end
 
   defp escape_attribute(value) do
     value
     |> escape_text()
+    |> String.replace("\t", "&#9;")
+    |> String.replace("\n", "&#10;")
     |> String.replace("\"", "&quot;")
     |> String.replace("'", "&apos;")
   end

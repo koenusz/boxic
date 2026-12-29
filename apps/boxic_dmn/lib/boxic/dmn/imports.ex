@@ -22,6 +22,13 @@ defmodule Boxic.DMN.Imports do
     end
   end
 
+  def reference_key(model, href) do
+    case String.split(href, "#", parts: 2) do
+      [namespace, local] when namespace == model.definitions.namespace or namespace == "" -> local
+      _ -> href
+    end
+  end
+
   def scope(model, href) do
     case String.split(href, "#", parts: 2) do
       [namespace, _] when namespace != model.definitions.namespace ->

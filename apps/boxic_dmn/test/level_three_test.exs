@@ -21,6 +21,28 @@ defmodule Boxic.DMN.LevelThreeTest do
   defp requires(id),
     do: ~s|<informationRequirement><requiredDecision href="#{id}"/></informationRequirement>|
 
+  test "a misspelled strict option cannot silently select lenient evaluation" do
+    assert {:ok, m} = DMN.load_xml(doc("urn:self", decision("result", "1/0")))
+    assert {:error, {:invalid_options, _}} = DMN.evaluate(m, "result", %{}, error_mod: :strict)
+
+    assert {:error, %{code: :invalid_option}} =
+             Boxic.FEEL.evaluate("1/0", %{}, error_mod: :strict)
+  end
+
+  test "only self references can resolve a qualified fragment locally" do
+    model = fn ns ->
+      doc(
+        "urn:self",
+        decision("source", "42") <> decision("result", "source", requires(ns <> "#source"))
+      )
+    end
+
+    assert {:ok, m} = DMN.load_xml(model.("urn:self"))
+    assert {:ok, value} = DMN.evaluate(m, "result", %{})
+    assert Decimal.equal?(value, 42)
+    assert {:error, [%{code: :unresolved_reference}]} = DMN.load_xml(model.("urn:other"))
+  end
+
   test "1.6 output validation rejects illegal attributes without silently dropping them" do
     path = Path.join(__DIR__, "fixtures/interchange/decision_table.dmn")
 
@@ -61,6 +83,49 @@ defmodule Boxic.DMN.LevelThreeTest do
     assert {:ok, nil} = DMN.evaluate(m, "Parent", %{}, error_mode: :strict, on_diagnostic: report)
     assert_received {:report, :division_by_zero}
     refute_received {:report, _}
+  end
+
+  test "FIRST evaluates only the selected output even when another rule matches" do
+    xml =
+      doc("urn:a", """
+        <decision name="Decision" id="d"><variable name="Decision"/>
+          <decisionTable hitPolicy="FIRST">
+            <input><inputExpression><text>1</text></inputExpression></input><output/>
+            <rule><inputEntry><text>-</text></inputEntry><outputEntry><text>7</text></outputEntry></rule>
+            <rule><inputEntry><text>-</text></inputEntry><outputEntry><text>1/0</text></outputEntry></rule>
+          </decisionTable>
+        </decision>
+      """)
+
+    assert {:ok, m} = DMN.load_xml(xml)
+
+    assert {:ok, Decimal.new(7)} ==
+             DMN.evaluate(m, "Decision", %{},
+               error_mode: :strict,
+               on_diagnostic: fn _ -> flunk("ran unselected output") end
+             )
+  end
+
+  test "nested boxed expressions across lists, relation cells and invocation bindings survive export" do
+    xml =
+      doc("urn:a", """
+      <decision id="d" name="Result"><variable name="Result"/><list>
+        <relation><column name="values"/><row><list><literalExpression><text>1</text></literalExpression></list></row></relation>
+        <invocation>
+          <functionDefinition><formalParameter name="x"/><literalExpression><text>sum(x)</text></literalExpression></functionDefinition>
+          <binding><parameter name="x"/><list><literalExpression><text>2</text></literalExpression></list></binding>
+        </invocation>
+      </list></decision>
+      """)
+
+    assert {:ok, m} = DMN.load_xml(xml)
+    assert {:ok, output} = DMN.encode_xml(m)
+    assert {:ok, again} = DMN.load_xml(output)
+
+    for model <- [m, again] do
+      assert {:ok, [[%{"values" => [Decimal.new(1)]}], Decimal.new(2)]} ==
+               DMN.evaluate(model, "Result")
+    end
   end
 
   test "typeConstraint checks the whole collection and allowedValues checks each element" do

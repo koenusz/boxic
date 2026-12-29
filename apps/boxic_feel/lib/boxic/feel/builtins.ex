@@ -290,6 +290,9 @@ defmodule Boxic.FEEL.Builtins do
       {"count", [list]} when is_list(list) ->
         {:ok, Decimal.new(length(list))}
 
+      {name, [nil]} when name in ["all", "any", "stddev"] ->
+        {:error, err(:type_error, "aggregate requires a list or scalar value")}
+
       {"all", [list]} when is_list(list) ->
         boolean_aggregate(list, :all)
 
@@ -390,7 +393,7 @@ defmodule Boxic.FEEL.Builtins do
       {"log", [%Decimal{} = value]} ->
         if Decimal.compare(value, Decimal.new(0)) == :gt,
           do: decimal_float_function(value, &:math.log/1, 8),
-          else: {:ok, nil}
+          else: {:error, err(:type_error, "value outside function domain")}
 
       {"even", [%Decimal{} = value]} ->
         {:ok, Decimal.equal?(Decimal.rem(value, Decimal.new(2)), Decimal.new(0))}
@@ -399,13 +402,7 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, not Decimal.equal?(Decimal.rem(value, Decimal.new(2)), Decimal.new(0))}
 
       {name, [nil]} when name in ["sqrt", "exp", "log", "even", "odd", "product"] ->
-        {:ok, nil}
-
-      {"modulo", [nil, _]} ->
-        {:ok, nil}
-
-      {"modulo", [_, nil]} ->
-        {:ok, nil}
+        {:error, err(:type_error, "numeric argument required")}
 
       {"modulo", [%Decimal{} = dividend, %Decimal{} = divisor]} ->
         decimal_modulo(dividend, divisor)
@@ -557,6 +554,9 @@ defmodule Boxic.FEEL.Builtins do
       {"time", [%Date{}]} ->
         FeelTime.new(0, 0, 0, {:offset, 0})
 
+      {"time", [%Decimal{} = hour, %Decimal{} = minute, %Decimal{} = second]} ->
+        new_time(hour, minute, second, nil)
+
       {"time", [%Decimal{} = hour, %Decimal{} = minute, %Decimal{} = second, offset]} ->
         new_time(hour, minute, second, offset)
 
@@ -589,7 +589,7 @@ defmodule Boxic.FEEL.Builtins do
 
   defp decimal_sqrt(%Decimal{} = value) do
     case Decimal.compare(value, Decimal.new(0)) do
-      :lt -> {:ok, nil}
+      :lt -> {:error, err(:type_error, "value outside function domain")}
       _ -> {:ok, value |> Decimal.to_float() |> :math.sqrt() |> Decimal.from_float()}
     end
   end
@@ -606,7 +606,7 @@ defmodule Boxic.FEEL.Builtins do
 
   defp decimal_modulo(dividend, divisor) do
     if Decimal.equal?(divisor, Decimal.new(0)) do
-      {:ok, nil}
+      {:error, err(:type_error, "value outside function domain")}
     else
       quotient = dividend |> Decimal.div(divisor) |> Decimal.round(0, :floor)
       {:ok, Decimal.sub(dividend, Decimal.mult(divisor, quotient))}
@@ -614,6 +614,10 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   @parameters %{
+    "sort" => ["list", "precedes"],
+    "union" => ["list"],
+    "concatenate" => ["list"],
+    "round" => ["n"],
     "string_length" => ["string"],
     "upper_case" => ["string"],
     "lower_case" => ["string"],
@@ -682,7 +686,8 @@ defmodule Boxic.FEEL.Builtins do
     "date_time" => [["from"], ["date", "time"], ["date", "time", "timezone"]]
   }
 
-  defp normalize_args(name, args) do
+  @doc false
+  def normalize_args(name, args) do
     if Enum.any?(args, &match?({:named_arg, _, _}, &1)) do
       normalize_named_args(name, args)
     else
@@ -690,8 +695,23 @@ defmodule Boxic.FEEL.Builtins do
     end
   end
 
+  # Table 79. The two mixed before/after overloads have the same set of
+  # parameter names. Preserve their declared call order to select the overload.
+  defp signatures(name) when name in ["before", "after"],
+    do: [~w(point1 point2), ~w(range1 range2), ~w(point range), ~w(range point)]
+
+  defp signatures(name) when name in ["during", "finishes", "starts"],
+    do: [~w(point range), ~w(range1 range2)]
+
+  defp signatures(name) when name in ["includes", "finished_by", "started_by"],
+    do: [~w(range point), ~w(range1 range2)]
+
+  defp signatures("coincides"), do: [~w(point1 point2), ~w(range1 range2)]
+  defp signatures(name) when name in @range_relations, do: [~w(range1 range2)]
+  defp signatures(name), do: Map.get(@parameters, name, [])
+
   defp normalize_named_args(name, args) do
-    signatures = Map.get(@parameters, name, [])
+    signatures = signatures(name)
 
     signatures =
       if signatures != [] and is_binary(hd(signatures)), do: [signatures], else: signatures
@@ -704,17 +724,23 @@ defmodule Boxic.FEEL.Builtins do
         name == "context_put" and
           Enum.any?(entries, fn {key, value} -> key == "key" and is_list(value) end)
 
-      parameters = Enum.find(signatures, fn signature -> names -- signature == [] end)
+      parameters =
+        Enum.find(signatures, &(&1 == names)) ||
+          Enum.find(signatures, fn signature -> names -- signature == [] end)
 
       if parameters != nil and length(names) == length(Enum.uniq(names)) and
            not invalid_context_key? do
         values_by_name = Map.new(entries)
-        values = Enum.map(parameters, &Map.get(values_by_name, &1, :missing))
+        # Only trailing omissions shorten the call. A gap must not discard
+        # subsequent named arguments, e.g. number(from: ..., decimal separator: ...).
+        values =
+          parameters
+          |> Enum.reverse()
+          |> Enum.drop_while(&(not Map.has_key?(values_by_name, &1)))
+          |> Enum.reverse()
+          |> Enum.map(&Map.get(values_by_name, &1))
 
-        case Enum.find_index(values, &(&1 == :missing)) do
-          nil -> {:ok, values}
-          index -> {:ok, Enum.take(values, index)}
-        end
+        {:ok, values}
       else
         {:error, err(:arity_error, "invalid named arguments for #{name}")}
       end
@@ -877,7 +903,7 @@ defmodule Boxic.FEEL.Builtins do
           else: {:ok, Decimal.round(value, integer, mode)}
 
       {:ok, _integer} ->
-        {:ok, nil}
+        {:error, err(:type_error, "value outside function domain")}
 
       :error ->
         {:error, err(:type_error, "rounding scale must be an integer")}
@@ -889,7 +915,7 @@ defmodule Boxic.FEEL.Builtins do
   defp product_list(values) do
     if Enum.all?(values, &match?(%Decimal{}, &1)),
       do: {:ok, Enum.reduce(values, Decimal.new(1), &Decimal.mult/2)},
-      else: {:ok, nil}
+      else: {:error, err(:type_error, "value outside function domain")}
   end
 
   defp boolean_aggregate(values, operation) do

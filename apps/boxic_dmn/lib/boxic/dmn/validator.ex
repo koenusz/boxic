@@ -524,15 +524,12 @@ defmodule Boxic.DMN.Validator do
             nil -> %{}
           end
 
-        if is_binary(requirement.href) and reference_exists?(target, requirement.href),
-          do: [],
-          else: [{:unresolved_reference, decision_id, requirement.kind, requirement.href}]
+        if is_binary(requirement.href) and
+             Map.has_key?(target, Boxic.DMN.Imports.reference_key(model, requirement.href)),
+           do: [],
+           else: [{:unresolved_reference, decision_id, requirement.kind, requirement.href}]
       end)
     end)
-  end
-
-  defp reference_exists?(target, href) do
-    Map.has_key?(target, href) or Map.has_key?(target, href |> String.split("#") |> List.last())
   end
 
   defp required(value, fields, owner) do

@@ -53,6 +53,22 @@ defmodule Boxic.FEEL.ConformanceRegressionTest do
              FEEL.evaluate("some i in [1], satisfies true")
   end
 
+  test "context dependencies respect local bindings and report cycles" do
+    assert {:ok, Decimal.new(3)} == FEEL.evaluate("{a: b + 1, b: 2}.a")
+    assert {:ok, Decimal.new(3)} == FEEL.evaluate("{a: b + 1, b: 2}.a", %{"b" => Decimal.new(9)})
+    assert {:ok, [Decimal.new(2)]} == FEEL.evaluate("{x: for x in [2] return x}.x")
+    assert {:ok, nil} = FEEL.evaluate("{a:b,b:a}", %{}, on_diagnostic: &send(self(), &1))
+    assert_received %{code: :cyclic_context}
+  end
+
+  test "quantifiers apply three-valued logic and reject non-Boolean predicates" do
+    assert {:ok, nil} = FEEL.evaluate("some x in [1,true] satisfies x")
+    assert {:ok, nil} = FEEL.evaluate("some x in [false,null] satisfies x")
+    assert {:ok, nil} = FEEL.evaluate("every x in [null,true] satisfies x")
+    assert {:ok, true} = FEEL.evaluate("some x in [null,true] satisfies x")
+    assert {:ok, false} = FEEL.evaluate("every x in [null,false] satisfies x")
+  end
+
   test "Table 75 indexes Unicode code points including combining characters" do
     for dialect <- [:feel, :b_feel] do
       ctx = %{"s" => "e\u0301👋🏽"}

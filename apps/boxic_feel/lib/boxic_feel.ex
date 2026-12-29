@@ -40,7 +40,9 @@ defmodule Boxic.FEEL do
           | {:instance_of, ast(), String.t()}
           | {:function, [String.t()], ast()}
           | {:call, ast(), [ast()]}
-  @type context :: %{optional(String.t()) => term()}
+  @type context :: %{
+          optional(String.t() | Boxic.FEEL.Diagnostics | Boxic.FEEL.ExternalFunctions) => term()
+        }
 
   @typedoc """
   The FEEL dialect used for evaluation.
@@ -193,6 +195,12 @@ defmodule Boxic.FEEL do
   end
 
   defp evaluator_context(context, opts) do
+    if Diagnostics.valid_options?(opts, [:dialect]),
+      do: external_context(context, opts),
+      else: {:error, Error.new(:invalid_option, "unknown or malformed FEEL evaluation options")}
+  end
+
+  defp external_context(context, opts) do
     case Keyword.get(opts, :external_functions) do
       nil ->
         {:ok, context}

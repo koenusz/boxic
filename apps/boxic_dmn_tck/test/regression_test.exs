@@ -27,6 +27,32 @@ defmodule Boxic.DMN.TCK.RegressionTest do
            end)
   end
 
+  test "an expected error needs an observed error or a reviewed null result" do
+    entry = %{
+      "group" => "test",
+      "id" => "001",
+      "expected_error" => true,
+      "status" => "passed",
+      "actual" => nil,
+      "error" => nil
+    }
+
+    baseline = report([entry])
+    assert ["missing error diagnostic" <> _] = Regression.check(baseline, baseline)
+
+    assert [] =
+             Regression.check(
+               baseline,
+               report([Map.put(entry, "diagnostics", [%{"severity" => "error"}])])
+             )
+
+    assert [] =
+             Regression.check(
+               baseline,
+               report([%{entry | "group" => "0063-feel-stddev-function", "id" => "007"}])
+             )
+  end
+
   defp report(results, opts \\ []) do
     unsupported = Enum.count(results, &(&1["status"] == "unsupported"))
 

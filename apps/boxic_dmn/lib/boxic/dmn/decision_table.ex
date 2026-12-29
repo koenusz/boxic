@@ -8,7 +8,8 @@ defmodule Boxic.DMN.DecisionTable do
     with :ok <- check_texts(table),
          {:ok, input_values} <- evaluate_table_inputs(table.inputs, context),
          {:ok, matches} <- matching_rules(table.rules, input_values, context),
-         {:ok, results} <- evaluate_matched_outputs(matches, table.outputs, context) do
+         selected = if(table.hit_policy == "FIRST", do: Enum.take(matches, 1), else: matches),
+         {:ok, results} <- evaluate_matched_outputs(selected, table.outputs, context) do
       reduce_hit_policy(table, matches, results, context)
     end
   end
