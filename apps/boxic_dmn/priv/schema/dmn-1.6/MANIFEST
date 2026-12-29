@@ -1,0 +1,5 @@
+DMN 1.6 model schema from https://www.omg.org/spec/DMN/20240513/DMN16.xsd with DMN 1.5 diagram dependencies
+6c26cd5d9066a8c669ef27414df9f1d5558a2a954f9a8afa0ffd323e24310153  DC.xsd
+a0f51e004950a2742337934591d949f6c3ca2810c3ec47186a4aea911ae10c7c  DI.xsd
+861483990d3df4c771c16e8516bc36a5120ee2051decc1146fcb18e4f0a4a318  DMN16.xsd
+6e78fe9621d7360c96609523afef3da5ba4fee6a2ad53ec4cd12d126c7795c50  DMNDI15.xsd

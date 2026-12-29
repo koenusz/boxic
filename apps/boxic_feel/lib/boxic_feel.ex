@@ -6,7 +6,7 @@ defmodule Boxic.FEEL do
   an already parsed syntax tree through `evaluate_ast/2`.
   """
 
-  alias Boxic.FEEL.{AST, BFEEL, Error, Evaluator, Parser, Tokenizer}
+  alias Boxic.FEEL.{AST, BFEEL, Error, Evaluator, ExternalFunctions, Parser, Tokenizer}
 
   @type ast ::
           {:literal, term()}
@@ -43,7 +43,10 @@ defmodule Boxic.FEEL do
   """
   @type dialect :: :feel | :b_feel
 
-  @type option :: {:dialect, dialect()}
+  @type option ::
+          {:dialect, dialect()}
+          | {:external_functions, module() | ExternalFunctions.t()}
+          | {:external_function_precedence, :builtins | :registered}
 
   @doc """
   Parses a FEEL expression into Boxic's public AST representation.
@@ -101,7 +104,9 @@ defmodule Boxic.FEEL do
   """
   @spec evaluate_ast(ast(), context(), [option()]) :: {:ok, term()} | {:error, Error.t()}
   def evaluate_ast(ast, context, opts \\ []) when is_map(context) and is_list(opts) do
-    with :ok <- AST.validate(ast), do: Evaluator.eval(ast, with_dialect(context, opts))
+    with :ok <- AST.validate(ast),
+         {:ok, context} <- evaluator_context(context, opts),
+         do: Evaluator.eval(ast, with_dialect(context, opts))
   end
 
   @doc """
@@ -119,7 +124,8 @@ defmodule Boxic.FEEL do
   def evaluate_unary_test(test_expression, value, context \\ %{}, opts \\ [])
       when is_binary(test_expression) and is_map(context) and is_list(opts) do
     if String.valid?(test_expression) do
-      Evaluator.evaluate_unary_test(test_expression, value, with_dialect(context, opts))
+      with {:ok, context} <- evaluator_context(context, opts),
+           do: Evaluator.evaluate_unary_test(test_expression, value, with_dialect(context, opts))
     else
       {:error, %Error{code: :invalid_syntax, message: "expression is not valid UTF-8"}}
     end
@@ -163,6 +169,26 @@ defmodule Boxic.FEEL do
       :error -> context
       {:ok, dialect} when dialect in [:feel, :b_feel] -> put_dialect(context, dialect)
       {:ok, other} -> raise ArgumentError, "unknown FEEL dialect: #{inspect(other)}"
+    end
+  end
+
+  defp evaluator_context(context, opts) do
+    case Keyword.get(opts, :external_functions) do
+      nil ->
+        {:ok, context}
+
+      registry ->
+        precedence = Keyword.get(opts, :external_function_precedence, :builtins)
+
+        if precedence in [:builtins, :registered] do
+          {:ok, ExternalFunctions.attach(context, registry, precedence)}
+        else
+          {:error,
+           Error.new(
+             :invalid_option,
+             "external_function_precedence must be :builtins or :registered"
+           )}
+        end
     end
   end
 end

@@ -476,7 +476,7 @@ defmodule Boxic.FEEL.NoRaiseTest do
 
   describe "external functions" do
     setup do
-      {:ok, context: ExternalFunctions.to_context(Registry)}
+      {:ok, context: ExternalFunctions.attach(%{}, Registry, :registered)}
     end
 
     test "return a value for hostile arguments", %{context: context} do

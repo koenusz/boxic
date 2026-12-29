@@ -7,14 +7,24 @@ defmodule Boxic.DMN16Test do
   @b_feel_16 "https://www.omg.org/spec/DMN/20240513/B-FEEL/"
 
   defp load!(body, definitions_attributes \\ "") do
-    xml = """
+    assert {:ok, model} = Boxic.DMN.load_xml(document(body, definitions_attributes))
+    model
+  end
+
+  defp inspect_unsupported!(body) do
+    xml = document(body, "")
+    assert {:error, errors} = Boxic.DMN.load_xml(xml)
+    assert Enum.any?(errors, &(&1.code == :unsupported_expression))
+    assert {:ok, model} = Boxic.DMN.inspect_xml(xml)
+    model
+  end
+
+  defp document(body, definitions_attributes) do
+    """
     <definitions xmlns="#{@model_16}" id="defs" name="model" namespace="urn:model"#{definitions_attributes}>
       #{body}
     </definitions>
     """
-
-    assert {:ok, model} = Boxic.DMN.load_xml(xml)
-    model
   end
 
   defp literal_decision(text, language \\ nil) do
@@ -43,6 +53,17 @@ defmodule Boxic.DMN16Test do
   defp number(value), do: Decimal.new(to_string(value))
 
   describe "DMN 1.6 documents" do
+    test "strict 1.6 loading checks the matching schema and prevents implicit writer downgrades" do
+      xml = document(literal_decision("1"), "")
+      assert :ok = Boxic.DMN.validate_xml_schema(xml)
+      assert {:ok, model} = Boxic.DMN.load_xml(xml)
+      assert {:error, [%{code: :dmn_version_mismatch} | _]} = Boxic.DMN.encode_xml(model)
+      invalid = String.replace(xml, ~s( namespace="urn:model"), "")
+
+      assert {:error, [%{code: :xml_schema_invalid, specification: "DMN 1.6"}]} =
+               Boxic.DMN.load_xml(invalid)
+    end
+
     test "load, validate and evaluate under the 1.6 model namespace" do
       model = load!(literal_decision("1 + 1"))
 
@@ -466,7 +487,7 @@ defmodule Boxic.DMN16Test do
   describe "externally defined function kinds" do
     test "ONNX business knowledge models are reported as unsupported" do
       model =
-        load!("""
+        inspect_unsupported!("""
         <businessKnowledgeModel id="bkm" name="Predict">
           <variable name="Predict"/>
           <encapsulatedLogic kind="ONNX">
@@ -493,7 +514,7 @@ defmodule Boxic.DMN16Test do
     test "Java and PMML function definitions are no longer evaluated as FEEL" do
       for kind <- ["Java", "PMML", "ONNX"] do
         model =
-          load!(
+          inspect_unsupported!(
             boxed_decision("""
             <context>
               <contextEntry>
@@ -508,7 +529,15 @@ defmodule Boxic.DMN16Test do
             """)
           )
 
-        assert {:error, [{:unsupported_expression, _, "functionDefinition:" <> ^kind}]} =
+        assert {:error,
+                [
+                  %{
+                    details: %{
+                      validation_error:
+                        {:unsupported_expression, _, "functionDefinition:" <> ^kind}
+                    }
+                  }
+                ]} =
                  Boxic.DMN.evaluate(model, "Result")
       end
     end

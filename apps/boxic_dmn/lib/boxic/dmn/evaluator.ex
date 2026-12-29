@@ -45,7 +45,8 @@ defmodule Boxic.DMN.Evaluator do
 
   def evaluate(%Model{} = model, decision_name, context)
       when is_binary(decision_name) and is_map(context) do
-    with {:ok, context} <- coerce_input_context(model, model_context(model, context)),
+    with :ok <- Validator.validate(model, for: :evaluation),
+         {:ok, context} <- coerce_input_context(model, model_context(model, context)),
          {:ok, decision} <- find_decision(model, decision_name),
          {:ok, value, _memo} <- evaluate_decision(model, decision, context, %{}, %{}) do
       {:ok, value}
@@ -59,26 +60,13 @@ defmodule Boxic.DMN.Evaluator do
           {:ok, term()} | {:error, evaluation_error()}
   def evaluate(%Model{} = model, decision_name, context, opts)
       when is_binary(decision_name) and is_map(context) do
-    with true <- Keyword.keyword?(opts),
-         {:ok, external_context} <- external_context(Keyword.get(opts, :external_functions)) do
-      evaluate(model, decision_name, Map.merge(context, external_context))
-    else
-      false -> {:error, {:invalid_options, opts}}
-      {:error, _reason} = error -> error
+    with {:ok, context} <- attach_external_functions(context, opts) do
+      evaluate(model, decision_name, context)
     end
   end
 
   def evaluate(model, decision_name, context, _opts),
     do: {:error, invalid_evaluation_argument(model, decision_name, context)}
-
-  defp external_context(nil), do: {:ok, %{}}
-
-  defp external_context(registry) do
-    {:ok, ExternalFunctions.to_context(registry)}
-  rescue
-    _ in [FunctionClauseError, UndefinedFunctionError] ->
-      {:error, {:invalid_external_functions, registry}}
-  end
 
   defp invalid_evaluation_argument(model, decision_name, context) do
     cond do
@@ -92,6 +80,7 @@ defmodule Boxic.DMN.Evaluator do
           {:ok, term()} | {:error, evaluation_error()}
   def evaluate_bkm(%Model{} = model, bkm_name, arguments) when is_binary(bkm_name) do
     with {:ok, args} <- invocation_arguments(arguments),
+         :ok <- Validator.validate(model, for: :evaluation),
          {:ok, bkm} <- find_bkm(model, bkm_name) do
       invoke_bkm_from_feel(model, bkm, model_context(model, %{}), args)
     end
@@ -102,15 +91,50 @@ defmodule Boxic.DMN.Evaluator do
 
   @spec evaluate_service(Model.t(), String.t(), map() | list()) ::
           {:ok, term()} | {:error, evaluation_error()}
-  def evaluate_service(%Model{} = model, service_name, arguments) when is_binary(service_name) do
+  def evaluate_service(model, name, arguments), do: evaluate_service(model, name, arguments, [])
+
+  @spec evaluate_service(Model.t(), String.t(), map() | list(), keyword()) ::
+          {:ok, term()} | {:error, evaluation_error()}
+  def evaluate_service(%Model{} = model, name, arguments, opts) when is_binary(name) do
     with {:ok, args} <- invocation_arguments(arguments),
-         {:ok, service} <- find_service(model, service_name) do
-      invoke_decision_service(model, service, model_context(model, %{}), args)
+         :ok <- Validator.validate(model, for: :evaluation),
+         {:ok, context} <- attach_external_functions(model_context(model, %{}), opts),
+         {:ok, service} <- find_service(model, name) do
+      invoke_decision_service(model, service, context, args)
     end
   end
 
-  def evaluate_service(%Model{}, name, _arguments), do: {:error, {:invalid_service_name, name}}
-  def evaluate_service(model, _name, _arguments), do: {:error, {:invalid_model, model}}
+  def evaluate_service(%Model{}, name, _, _), do: {:error, {:invalid_service_name, name}}
+  def evaluate_service(model, _, _, _), do: {:error, {:invalid_model, model}}
+
+  defp attach_external_functions(context, opts) do
+    if Keyword.keyword?(opts),
+      do: external_context(context, opts),
+      else: {:error, {:invalid_options, opts}}
+  end
+
+  defp external_context(context, opts) do
+    case Keyword.get(opts, :external_functions) do
+      nil ->
+        {:ok, context}
+
+      registry ->
+        precedence = Keyword.get(opts, :external_function_precedence, :builtins)
+
+        if precedence in [:builtins, :registered] do
+          {:ok, ExternalFunctions.attach(context, registry, precedence)}
+        else
+          {:error,
+           Boxic.FEEL.Error.new(
+             :invalid_option,
+             "external_function_precedence must be :builtins or :registered"
+           )}
+        end
+    end
+  rescue
+    _ in [FunctionClauseError, UndefinedFunctionError] ->
+      {:error, {:invalid_external_functions, Keyword.get(opts, :external_functions)}}
+  end
 
   defp invocation_arguments(arguments) when is_non_struct_map(arguments) do
     {:ok, Enum.map(arguments, fn {name, value} -> {:named_arg, name, value} end)}
@@ -451,8 +475,6 @@ defmodule Boxic.DMN.Evaluator do
   defp model_context(%Model{definitions: %{expression_language: language}}, context),
     do: Boxic.FEEL.put_dialect(context, Boxic.FEEL.dialect_for_language(language))
 
-  defp model_context(%Model{}, context), do: context
-
   defp with_expression_language(context, nil), do: context
 
   defp with_expression_language(context, language),
@@ -504,7 +526,7 @@ defmodule Boxic.DMN.Evaluator do
     case String.split(href, "#", parts: 2) do
       [namespace, _id] ->
         case Map.get(model.imports, namespace) do
-          alias_name when is_binary(alias_name) ->
+          %{name: alias_name} when is_binary(alias_name) ->
             Map.update(context, alias_name, %{node.name => value}, &Map.put(&1, node.name, value))
 
           _ ->
@@ -785,7 +807,7 @@ defmodule Boxic.DMN.Evaluator do
       case String.split(type, ".", parts: 2) do
         [alias_name, local_name] ->
           Enum.find_value(model.imports, fn
-            {namespace, ^alias_name} ->
+            {namespace, %{name: ^alias_name}} ->
               Map.get(model.item_definitions, namespace <> "#" <> local_name)
 
             _entry ->

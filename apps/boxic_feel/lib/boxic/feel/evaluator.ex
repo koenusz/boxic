@@ -1,6 +1,16 @@
 defmodule Boxic.FEEL.Evaluator do
   @moduledoc false
-  alias Boxic.FEEL.{BFEEL, Builtins, Duration, Error, Function, Range, Semantics}
+  alias Boxic.FEEL.{
+    BFEEL,
+    Builtins,
+    Duration,
+    Error,
+    ExternalFunctions,
+    Function,
+    Range,
+    Semantics
+  }
+
   alias Boxic.FEEL.DateTime, as: FeelDateTime
   alias Boxic.FEEL.Time, as: FeelTime
 
@@ -215,7 +225,7 @@ defmodule Boxic.FEEL.Evaluator do
   end
 
   def eval({:call, callee_ast, args_ast}, context) do
-    with {:ok, callee} <- eval(callee_ast, context),
+    with {:ok, callee} <- resolve_callable(callee_ast, context),
          {:ok, arg_values} <- eval_call_args(args_ast, context, []) do
       call = fn args ->
         case callee do
@@ -373,6 +383,21 @@ defmodule Boxic.FEEL.Evaluator do
     {whole, _fraction} = Duration.split_seconds(seconds)
     decimal_new(rem(div(whole, divisor), if(divisor == 3_600, do: 24, else: 60)))
   end
+
+  defp resolve_callable({:identifier, name}, context) do
+    case ExternalFunctions.resolve(context, name) do
+      {:ok, callable} ->
+        {:ok, callable}
+
+      :error ->
+        case Map.fetch(context, name) do
+          {:ok, callable} -> {:ok, callable}
+          :error -> {:error, error(:unknown_identifier, "unknown identifier #{inspect(name)}")}
+        end
+    end
+  end
+
+  defp resolve_callable(ast, context), do: eval(ast, context)
 
   defp eval_call_args([], _context, acc), do: {:ok, Enum.reverse(acc)}
 

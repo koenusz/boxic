@@ -143,7 +143,7 @@ defmodule Boxic.DMN.TCKTest do
     path = Path.join(root, "shared.dmn")
 
     File.write!(path, """
-    <definitions id="defs" name="shared" namespace="urn:test">
+    <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="shared" namespace="urn:test">
       <decision id="d" name="Decision">
         <literalExpression><text>x</text></literalExpression>
       </decision>
@@ -183,7 +183,7 @@ defmodule Boxic.DMN.TCKTest do
     File.write!(
       model_path,
       """
-      <definitions id="error_defs" name="error model" namespace="urn:test">
+      <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="error_defs" name="error model" namespace="urn:test">
         <decision id="d1" name="Decision">
           <literalExpression><text>1 +</text></literalExpression>
         </decision>

@@ -10,6 +10,8 @@ defmodule Boxic.DMN do
   alias Boxic.DMN.Model
   alias Boxic.DMN.{Evaluator, Validator}
   alias Boxic.DMN.XML.Loader
+  alias Boxic.DMN.XML.SchemaValidator
+  alias Boxic.DMN.XML.Writer
 
   @typedoc "An error returned while reading or decoding a DMN document."
   @type load_error ::
@@ -17,6 +19,7 @@ defmodule Boxic.DMN do
           | :invalid_xml
           | :trailing_xml_content
           | :invalid_definitions_document
+          | [Boxic.DMN.Diagnostic.t()]
 
   @typedoc "A structural problem found while validating a normalized model."
   @type validation_error ::
@@ -26,7 +29,8 @@ defmodule Boxic.DMN do
 
   @typedoc "An error produced while resolving or evaluating a decision."
   @type evaluation_error ::
-          Boxic.FEEL.Error.t()
+          [Boxic.DMN.Diagnostic.t()]
+          | Boxic.FEEL.Error.t()
           | {atom(), term()}
           | {atom(), term(), term()}
           | {atom(), term(), term(), term()}
@@ -40,10 +44,11 @@ defmodule Boxic.DMN do
       Boxic.DMN.load("<definitions id=\"example\" namespace=\"urn:example\"/>")
   """
   @spec load(String.t()) :: {:ok, Model.t()} | {:error, load_error()}
+  @deprecated "use load_xml/1, load_xml/2, or load_file/1"
   defdelegate load(path_or_xml), to: Loader
 
   @doc """
-  Loads a DMN document and its sibling imports from `path`.
+  Loads a DMN document and its declared local imports from `path`.
 
       Boxic.DMN.load_file("priv/decisions/pricing.dmn")
   """
@@ -55,8 +60,26 @@ defmodule Boxic.DMN do
 
       Boxic.DMN.load_xml("<definitions id=\"example\" namespace=\"urn:example\"/>")
   """
-  @spec load_xml(String.t()) :: {:ok, Model.t()} | {:error, load_error()}
+  @spec load_xml(String.t()) ::
+          {:ok, Model.t()} | {:error, load_error() | [Boxic.DMN.Diagnostic.t()]}
   defdelegate load_xml(xml), to: Loader
+
+  @doc "Loads DMN XML using only an explicitly supplied import map or resolver."
+  @spec load_xml(String.t(), keyword()) ::
+          {:ok, Model.t()} | {:error, load_error() | [Boxic.DMN.Diagnostic.t()]}
+  defdelegate load_xml(xml, opts), to: Loader
+
+  @doc """
+  Inspects a well-formed DMN document without claiming schema validity,
+  executability, or writability.
+  """
+  @spec inspect_xml(String.t()) ::
+          {:ok, Model.t()} | {:error, load_error() | [Boxic.DMN.Diagnostic.t()]}
+  defdelegate inspect_xml(xml), to: Loader
+
+  @doc "Validates XML against the packaged normative DMN 1.5 or 1.6 schema."
+  @spec validate_xml_schema(String.t()) :: :ok | {:error, [Boxic.DMN.Diagnostic.t()]}
+  defdelegate validate_xml_schema(xml), to: SchemaValidator, as: :validate
 
   @doc """
   Validates a normalized DMN model.
@@ -67,6 +90,43 @@ defmodule Boxic.DMN do
   """
   @spec validate(Model.t()) :: :ok | {:error, [validation_error()]}
   defdelegate validate(model), to: Validator
+
+  @doc """
+  Validates an existing model for one public capability.
+
+  Supported capabilities are `:evaluation`, `:serialization`, and `:authoring`.
+  This form returns stable `Boxic.DMN.Diagnostic` values.
+  """
+  @spec validate(Model.t(), keyword()) :: :ok | {:error, [Boxic.DMN.Diagnostic.t()]}
+  defdelegate validate(model, opts), to: Validator
+
+  @doc """
+  Encodes a normalized DMN model as deterministic DMN XML.
+
+  The model must originate from the pinned DMN profile and have complete
+  serialization fidelity. Supported options are:
+
+    * `:format` — `:pretty` (default) or `:compact`;
+    * `:xml_declaration` — whether to emit the UTF-8 XML declaration, defaulting
+      to `true`.
+
+  Pretty output uses two-space indentation, LF line endings, and one final
+  newline. Compact output contains no presentation whitespace. FEEL text is
+  escaped but otherwise preserved.
+  """
+  @spec encode_xml(Model.t(), keyword()) ::
+          {:ok, String.t()} | {:error, [Boxic.DMN.SerializationError.t()]}
+  def encode_xml(model, opts \\ []), do: Writer.encode(model, opts)
+
+  @doc """
+  Checks whether a normalized model can be encoded without data loss.
+
+  This runs the same model, option, version, fidelity, identifier, reference,
+  and unsupported-expression checks as `encode_xml/2` without producing XML.
+  """
+  @spec validate_serializable(Model.t(), keyword()) ::
+          :ok | {:error, [Boxic.DMN.SerializationError.t()]}
+  def validate_serializable(model, opts \\ []), do: Writer.validate_serializable(model, opts)
 
   @doc """
   Evaluates a named decision using the supplied input context.
@@ -109,4 +169,9 @@ defmodule Boxic.DMN do
   @spec evaluate_service(Model.t(), String.t(), map() | list()) ::
           {:ok, term()} | {:error, evaluation_error()}
   defdelegate evaluate_service(model, service_name, arguments), to: Evaluator
+
+  @doc "Evaluates a decision service with the same trusted host-function options as `evaluate/4`."
+  @spec evaluate_service(Model.t(), String.t(), map() | list(), keyword()) ::
+          {:ok, term()} | {:error, evaluation_error()}
+  defdelegate evaluate_service(model, service_name, arguments, opts), to: Evaluator
 end

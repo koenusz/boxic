@@ -1,7 +1,7 @@
 defmodule BoxicFeel.MixProject do
   use Mix.Project
 
-  @version "0.2.0"
+  @version "0.4.0"
   @source_url "https://github.com/koenusz/boxic"
 
   def project do
@@ -60,7 +60,7 @@ defmodule BoxicFeel.MixProject do
     [
       main: "readme",
       extras: ["README.md", "CHANGELOG.md"],
-      source_ref: "v#{@version}",
+      source_ref: "boxic_feel-v#{@version}",
       groups_for_modules: [
         "Public API": [Boxic.FEEL, Boxic.FEEL.ExternalFunctions],
         "FEEL values": [

@@ -6,7 +6,7 @@ also nods to DMN's boxed expressions—decision tables, contexts, relations, and
 other visual forms that make executable decisions understandable.
 
 Boxic is a native Elixir implementation of the Decision Model and Notation
-(DMN) and its Friendly Enough Expression Language (FEEL). It supports DMN 1.4
+(DMN) and its Friendly Enough Expression Language (FEEL). It supports DMN 1.5
 models and selected DMN 1.6 features. It is an
 umbrella project containing:
 
@@ -17,6 +17,9 @@ umbrella project containing:
   Technology Compatibility Kit (TCK).
 
 ## Quick start
+
+Install `xmllint` (Debian and Ubuntu package `libxml2-utils`) for strict
+DMN loading and the compatibility tests. FEEL runs independently.
 
 ```bash
 mix deps.get
@@ -38,7 +41,7 @@ Evaluate FEEL directly:
 Load and evaluate a DMN model:
 
 ```elixir
-{:ok, model} = Boxic.DMN.load("priv/decisions/pricing.dmn")
+{:ok, model} = Boxic.DMN.load_file("priv/decisions/pricing.dmn")
 :ok = Boxic.DMN.validate(model)
 
 {:ok, price} =
@@ -219,7 +222,7 @@ Boxic.FEEL.evaluate("sum([1, null, 3])", %{}, dialect: :b_feel) # {:ok, Decimal.
 | list | `[]` |
 | range | the empty range `(0..0)` |
 
-In a DMN model, set the `expressionLanguage` of the definitions to
+In a DMN 1.6 model, set the `expressionLanguage` of the definitions to
 `https://www.omg.org/spec/DMN/20240513/B-FEEL/` to evaluate every expression of the
 model under B-FEEL, or set it on one literal expression to override the model's
 language. A model that declares no language uses FEEL.
@@ -246,8 +249,7 @@ defmodule MyApp.DecisionFunctions do
     returns: :number
 end
 
-context = Boxic.FEEL.ExternalFunctions.to_context(MyApp.DecisionFunctions)
-Boxic.FEEL.evaluate(~S|risk score(42, "gold")|, context)
+Boxic.FEEL.evaluate(~S|risk score(42, "gold")|, %{}, external_functions: MyApp.DecisionFunctions)
 
 Boxic.DMN.evaluate(model, "Risk", inputs,
   external_functions: MyApp.DecisionFunctions
@@ -259,14 +261,18 @@ for boundary types, variadic functions, trust guidance, and complete examples.
 
 ## DMN reference
 
-`Boxic.DMN.load/1` accepts either a DMN XML string or a file path. Loading
-normalizes XML namespaces into stable Elixir model structs; `validate/1`
-checks structural and reference integrity before execution. File-based loading
-also resolves namespace imports from sibling `.dmn` files.
+Use `Boxic.DMN.load_xml/1` or `load_file/1` for strict schema and model
+validation. File imports must be explicitly declared and confined to the
+model directory. In-memory imports use `load_xml/2`. Use `inspect_xml/1`
+for best-effort inspection of older or incomplete documents.
+
+The [DMN package guide](apps/boxic_dmn/README.md) covers decision-table
+authoring and deterministic DMN 1.5 XML output. The writer rejects DMN 1.6
+models to prevent implicit downgrades.
 
 ### Supported model features
 
-- DMN 1.4 namespace-qualified definitions and metadata;
+- DMN 1.5 and 1.6 namespace-qualified definitions and metadata;
 - input data, item definitions, nested components, collections, and allowed
   values;
 - decisions and information requirements with dependency ordering, memoization,
@@ -300,24 +306,27 @@ All standard hit policies are supported:
 For example, a compact unique table can select a discount:
 
 ```xml
+<definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="Discounts" namespace="urn:discounts">
 <decision id="discount" name="Discount">
   <variable name="Discount" typeRef="number"/>
   <decisionTable hitPolicy="UNIQUE">
     <input><inputExpression typeRef="string"><text>Customer Tier</text></inputExpression></input>
     <output name="rate" typeRef="number"/>
     <rule><inputEntry><text>"gold"</text></inputEntry><outputEntry><text>0.20</text></outputEntry></rule>
-    <rule><inputEntry><text>-</text></inputEntry><outputEntry><text>0.00</text></outputEntry></rule>
+    <rule><inputEntry><text>not("gold")</text></inputEntry><outputEntry><text>0.00</text></outputEntry></rule>
   </decisionTable>
 </decision>
+</definitions>
 ```
 
 Evaluation resolves the decision by DMN ID or name and supplies inputs by DMN
 name:
 
 ```elixir
-{:ok, model} = Boxic.DMN.load(xml)
-{:ok, %{"rate" => Decimal.new("0.20")}} =
+{:ok, model} = Boxic.DMN.load_xml(xml)
+{:ok, rate} =
   Boxic.DMN.evaluate(model, "Discount", %{"Customer Tier" => "gold"})
+# Decimal.equal?(rate, Decimal.new("0.20"))
 ```
 
 ### Boxed expressions and services

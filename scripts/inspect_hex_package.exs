@@ -4,6 +4,7 @@ defmodule Boxic.InspectHexPackage do
   @outer_files ~w(VERSION CHECKSUM metadata.config contents.tar.gz)
   @required_files ~w(mix.exs README.md LICENSE CHANGELOG.md)
   @forbidden_prefixes ~w(test/ compatibility/ artifacts/ scripts/ tck/ vendor/)
+  @versions %{"boxic_feel" => "0.4.0", "boxic_dmn" => "0.4.0"}
 
   def run([app, archive]) when app in ~w(boxic_feel boxic_dmn) do
     archive = Path.expand(archive)
@@ -13,7 +14,7 @@ defmodule Boxic.InspectHexPackage do
 
     metadata = outer |> fetch!("metadata.config") |> consult_metadata!()
     assert_equal!("package name", metadata["name"], app)
-    assert_equal!("package version", metadata["version"], "0.2.0")
+    assert_equal!("package version", metadata["version"], Map.fetch!(@versions, app))
     assert_equal!("package licenses", metadata["licenses"], ["Apache-2.0"])
 
     files =
@@ -28,6 +29,21 @@ defmodule Boxic.InspectHexPackage do
     Enum.each(@required_files, fn required ->
       unless required in files, do: Mix.raise("#{app} package is missing #{required}")
     end)
+
+    if app == "boxic_dmn" do
+      Enum.each(
+        ~w(CONFORMANCE.md CONSTRUCT_CAPABILITY_LEDGER.md
+           priv/schema/dmn-1.5/DMN15.xsd priv/schema/dmn-1.5/DMNDI15.xsd
+           priv/schema/dmn-1.5/DI.xsd priv/schema/dmn-1.5/DC.xsd
+           priv/schema/dmn-1.5/MANIFEST
+           priv/schema/dmn-1.6/DMN16.xsd priv/schema/dmn-1.6/DMNDI15.xsd
+           priv/schema/dmn-1.6/DI.xsd priv/schema/dmn-1.6/DC.xsd
+           priv/schema/dmn-1.6/MANIFEST),
+        fn required ->
+          unless required in files, do: Mix.raise("#{app} package is missing #{required}")
+        end
+      )
+    end
 
     unless Enum.any?(files, &String.starts_with?(&1, "lib/")) do
       Mix.raise("#{app} package contains no library source")
@@ -81,7 +97,7 @@ defmodule Boxic.InspectHexPackage do
 
       requirement ->
         requirement = requirement |> normalize() |> Map.new()
-        assert_equal!("boxic_feel requirement", requirement["requirement"], "~> 0.2.0")
+        assert_equal!("boxic_feel requirement", requirement["requirement"], "~> 0.4.0")
     end
   end
 

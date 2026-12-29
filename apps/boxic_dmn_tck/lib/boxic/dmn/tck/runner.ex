@@ -5,6 +5,7 @@ defmodule Boxic.DMN.TCK.Runner do
 
   alias Boxic.DMN.TCK.Case
   alias Boxic.DMN.TCK.Comparator
+  alias Boxic.DMN.TCK.ModelLoader
 
   @type result :: %{case: Case.t(), status: atom(), actual: term(), error: term()}
 
@@ -30,7 +31,7 @@ defmodule Boxic.DMN.TCK.Runner do
 
   defp load_model(path) do
     if File.exists?(path),
-      do: Boxic.DMN.load_file(path),
+      do: ModelLoader.load(path),
       else: {:missing, {:model_not_found, path}}
   rescue
     exception -> {:exception, exception}

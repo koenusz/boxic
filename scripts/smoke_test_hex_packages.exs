@@ -46,8 +46,8 @@ defmodule Boxic.SmokeTestHexPackages do
     private_key = Path.join(workspace, "private_key.pem")
 
     File.mkdir_p!(tarballs)
-    File.cp!(feel_archive, Path.join(tarballs, "boxic_feel-0.2.0.tar"))
-    File.cp!(dmn_archive, Path.join(tarballs, "boxic_dmn-0.2.0.tar"))
+    File.cp!(feel_archive, Path.join(tarballs, "boxic_feel-0.4.0.tar"))
+    File.cp!(dmn_archive, Path.join(tarballs, "boxic_dmn-0.4.0.tar"))
     copy_locked_packages!(root, tarballs)
     write_private_key!(private_key)
 
@@ -122,7 +122,7 @@ defmodule Boxic.SmokeTestHexPackages do
   defp smoke_test_feel!(workspace, env) do
     project = Path.join(workspace, "feel_consumer")
     create_project!(project, "feel_consumer", "FeelConsumer", env)
-    write_mix_file!(project, "FeelConsumer", [{:boxic_feel, "~> 0.2.0"}])
+    write_mix_file!(project, "FeelConsumer", [{:boxic_feel, "~> 0.4.0"}])
     fetch_and_compile!(project, env)
 
     File.write!(Path.join(project, "smoke.exs"), """
@@ -140,7 +140,7 @@ defmodule Boxic.SmokeTestHexPackages do
   defp smoke_test_dmn!(workspace, env) do
     project = Path.join(workspace, "dmn_consumer")
     create_project!(project, "dmn_consumer", "DmnConsumer", env)
-    write_mix_file!(project, "DmnConsumer", [{:boxic_dmn, "~> 0.2.0"}])
+    write_mix_file!(project, "DmnConsumer", [{:boxic_dmn, "~> 0.4.0"}])
     fetch_and_compile!(project, env)
 
     unless File.dir?(Path.join([project, "deps", "boxic_feel"])) do
@@ -149,7 +149,8 @@ defmodule Boxic.SmokeTestHexPackages do
 
     File.write!(Path.join(project, "smoke.exs"), """
     xml = \"""
-    <definitions id="example" name="Example" namespace="https://example.com/boxic">
+    <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/"
+      id="example" name="Example" namespace="https://example.com/boxic">
       <decision id="greeting" name="Greeting">
         <literalExpression>
           <text>"Hello " + name</text>
@@ -159,7 +160,12 @@ defmodule Boxic.SmokeTestHexPackages do
     \"""
 
     {:ok, model} = Boxic.DMN.load_xml(xml)
-    :ok = Boxic.DMN.validate(model)
+    :ok = Boxic.DMN.validate(model, for: :evaluation)
+    :ok = Boxic.DMN.validate(model, for: :serialization)
+    {:ok, encoded} = Boxic.DMN.encode_xml(model)
+    {:ok, _} = Boxic.DMN.load_xml(encoded)
+    {:ok, newer} = Boxic.DMN.load_xml(String.replace(xml, "20230324", "20240513"))
+    {:ok, "Hello Ada"} = Boxic.DMN.evaluate(newer, "Greeting", %{"name" => "Ada"})
     {:ok, "Hello Ada"} = Boxic.DMN.evaluate(model, "Greeting", %{"name" => "Ada"})
     """)
 
@@ -191,7 +197,7 @@ defmodule Boxic.SmokeTestHexPackages do
       def project do
         [
           app: :#{Macro.underscore(module)},
-          version: "0.2.0",
+          version: "0.4.0",
           elixir: "~> 1.20",
           start_permanent: Mix.env() == :prod,
           deps: deps()

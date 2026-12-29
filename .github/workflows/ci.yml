@@ -6,12 +6,13 @@ on:
     branches: [main]
 
 jobs:
-  quality:
+  static-analysis:
+    name: Static analysis
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Setup latest supported Elixir and OTP
         uses: erlef/setup-beam@v1
@@ -37,8 +38,28 @@ jobs:
       - name: Credo
         run: mix credo --strict
 
+      - name: Hex dependency retirement audit
+        run: mix hex.audit
+
+  dialyzer:
+    name: Dialyzer
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup latest supported Elixir and OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20.0"
+          otp-version: "29.0.1"
+
+      - name: Install dependencies
+        run: mix deps.get
+
       - name: Cache Dialyzer PLTs
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: _build/dev/*.plt*
           key: dialyzer-${{ runner.os }}-otp-29.0.1-elixir-1.20.0-${{ hashFiles('mix.lock') }}
@@ -46,21 +67,120 @@ jobs:
       - name: Dialyzer
         run: mix dialyzer
 
-      - name: Hex dependency retirement audit
-        run: mix hex.audit
+  application-tests:
+    name: ${{ matrix.app }} / OTP ${{ matrix.otp }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: boxic_feel
+            otp: "29.0.1"
+          - app: boxic_dmn
+            otp: "29.0.1"
+          - app: boxic_dmn_tck
+            otp: "29.0.1"
+          - app: boxic_feel
+            otp: "27.3"
+          - app: boxic_dmn
+            otp: "27.3"
 
-      - name: Unit tests
-        run: mix cmd mix test
+    steps:
+      - uses: actions/checkout@v6
 
-      - name: Coverage
-        run: |
-          cd apps/boxic_feel && mix test --cover
-          cd ../boxic_dmn && mix test --cover
+      - name: Setup Elixir and OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20.0"
+          otp-version: ${{ matrix.otp }}
+
+      - name: Install XML tooling
+        if: matrix.app != 'boxic_feel'
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+
+      - name: Install dependencies
+        run: mix deps.get
+
+      - name: Compile
+        run: mix compile --warnings-as-errors
+
+      - name: Run application tests
+        working-directory: apps/${{ matrix.app }}
+        run: mix test ${{ matrix.app == 'boxic_dmn_tck' && '--exclude compatibility' || '' }}
+
+  coverage:
+    name: Coverage / ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [boxic_feel, boxic_dmn]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup latest supported Elixir and OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20.0"
+          otp-version: "29.0.1"
+
+      - name: Install XML tooling
+        if: matrix.app != 'boxic_feel'
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+
+      - name: Install dependencies
+        run: mix deps.get
+
+      - name: Run coverage
+        working-directory: apps/${{ matrix.app }}
+        run: mix test --cover
+
+  documentation:
+    name: Documentation / ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [boxic_feel, boxic_dmn]
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup latest supported Elixir and OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20.0"
+          otp-version: "29.0.1"
+
+      - name: Install dependencies
+        run: mix deps.get
 
       - name: Build documentation
-        run: |
-          cd apps/boxic_feel && mix docs --warnings-as-errors
-          cd ../boxic_dmn && mix docs --warnings-as-errors
+        working-directory: apps/${{ matrix.app }}
+        run: mix docs --warnings-as-errors
+
+  package:
+    name: Hex package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install XML tooling
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+
+      - name: Setup latest supported Elixir and OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.20.0"
+          otp-version: "29.0.1"
+
+      - name: Install dependencies
+        run: mix deps.get
 
       - name: Build and inspect Hex packages
         run: |
@@ -74,54 +194,44 @@ jobs:
           mix run scripts/smoke_test_hex_packages.exs \
             /tmp/boxic_feel.tar /tmp/boxic_dmn.tar
 
-      - name: Generate strict compatibility reports
-        run: |
-          mix tck --suite feel --profile implemented --report artifacts/feel-implemented --format json
-          mix tck --suite dmn --profile implemented --report artifacts/dmn-implemented --format json
-
-      - name: Enforce compatibility regression gates (18 Java cases expected for FEEL)
-        run: |
-          mix run scripts/check_tck_regression.exs compatibility/feel-implemented-0456e1a2.json artifacts/feel-implemented
-          mix run scripts/check_tck_regression.exs compatibility/dmn-implemented-0456e1a2.json artifacts/dmn-implemented
-
-      - name: Retain compatibility reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: compatibility-reports-${{ github.run_id }}
-          path: artifacts/
-          if-no-files-found: error
-          retention-days: 14
-
-  supported-runtimes:
-    name: Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}
+  compatibility:
+    name: Compatibility / ${{ matrix.suite }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - elixir: "1.20.0"
-            otp: "27.3"
-          - elixir: "1.20.0"
-            otp: "29.0.1"
+          - suite: feel
+            baseline: compatibility/feel-implemented-0456e1a2.json
+          - suite: dmn
+            baseline: compatibility/dmn-implemented-0456e1a2.json
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+      - name: Install XML tooling
+        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
 
-      - name: Setup Elixir and OTP
+      - name: Setup latest supported Elixir and OTP
         uses: erlef/setup-beam@v1
         with:
-          elixir-version: ${{ matrix.elixir }}
-          otp-version: ${{ matrix.otp }}
+          elixir-version: "1.20.0"
+          otp-version: "29.0.1"
 
       - name: Install dependencies
         run: mix deps.get
 
-      - name: Compile
-        run: mix compile --warnings-as-errors
+      - name: Generate strict compatibility report
+        run: mix tck --suite ${{ matrix.suite }} --profile implemented --report artifacts/${{ matrix.suite }}-implemented --format json
 
-      - name: Run application tests
-        run: |
-          cd apps/boxic_feel && mix test
-          cd ../boxic_dmn && mix test
+      - name: Enforce compatibility regression gate
+        run: mix run scripts/check_tck_regression.exs ${{ matrix.baseline }} artifacts/${{ matrix.suite }}-implemented
+
+      - name: Retain compatibility reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-${{ matrix.suite }}-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14

@@ -12,7 +12,7 @@ defmodule Boxic.DMN.ComparisonEntriesTest do
       end)
 
     """
-    <definitions id="defs" name="comparisons" namespace="urn:comparisons">
+    <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="comparisons" namespace="urn:comparisons">
       <inputData id="value" name="Value"><variable name="Value" typeRef="#{type}"/></inputData>
       <decision id="dec" name="Result">
         <variable name="Result"/>

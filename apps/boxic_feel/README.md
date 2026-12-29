@@ -11,7 +11,7 @@ Add `boxic_feel` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_feel, "~> 0.2.0"}
+    {:boxic_feel, "~> 0.4.0"}
   ]
 end
 ```
@@ -32,10 +32,6 @@ context = %{
 `Boxic.FEEL.evaluate_unary_test/3` evaluates a DMN unary test against a value.
 All public entry points return `{:ok, value}` or
 `{:error, %Boxic.FEEL.Error{}}`.
-
-Use `Boxic.FEEL.evaluate(expression, context, dialect: :b_feel)` for the
-DMN 1.6 B-FEEL dialect. The default dialect is FEEL. Dedicated unit tests
-cover B-FEEL because the pinned TCK has no B-FEEL cases.
 
 ## Compatibility
 
@@ -113,20 +109,20 @@ and passes them as a list in the final Elixir argument.
 
 ### Call from FEEL
 
-Use the registry directly with FEEL:
+Supply the registry through the evaluator environment:
 
 ```elixir
-context =
-  MyApp.DecisionFunctions
-  |> Boxic.FEEL.ExternalFunctions.to_context()
+opts = [external_functions: MyApp.DecisionFunctions]
 
-{:ok, maximum} = Boxic.FEEL.evaluate("maximum(123, 456)", context)
+{:ok, maximum} = Boxic.FEEL.evaluate("maximum(123, 456)", %{}, opts)
 {:ok, "foo bar baz"} =
-  Boxic.FEEL.evaluate(~S|joinWords("foo", "bar", "baz")|, context)
+  Boxic.FEEL.evaluate(~S|joinWords("foo", "bar", "baz")|, %{}, opts)
 ```
 
-Registered context names take precedence over FEEL built-ins, so applications
-may deliberately replace a built-in for a particular evaluation.
+The registry is not merged into ordinary FEEL input data. Built-ins take
+precedence by default. Applications that deliberately replace a built-in for a
+particular trusted evaluation must pass
+`external_function_precedence: :registered`.
 
 ### Call from DMN
 
@@ -147,6 +143,10 @@ is host configuration and is not encoded in DMN XML:
 Boxic.DMN.evaluate(model, "Price", inputs,
   external_functions: MyApp.DecisionFunctions
 )
+
+Boxic.DMN.evaluate_service(model, "Pricing Service", arguments,
+  external_functions: MyApp.DecisionFunctions
+)
 ```
 
 The registry module or an `Boxic.FEEL.ExternalFunctions` registry value may be
@@ -156,8 +156,6 @@ passed through `:external_functions`.
 
 Invalid arity, argument conversion failures, invalid return values, and
 exceptions raised by host code become structured `Boxic.FEEL.Error` values.
-Registered parameters have no names, so a call with named arguments is an
-`:arity_error`.
 External functions execute in the evaluator process, so application code should
 keep them deterministic and fast and should add its own timeout or isolation
 when calling remote services.
@@ -169,6 +167,12 @@ the feature from becoming arbitrary BEAM code execution.
 This replacement is a Boxic Elixir extension, not an implementation of
 DMN's Java external-function binding. The official Java-specific TCK group is
 therefore still selected and explicitly reported as unsupported.
+
+## B-FEEL
+
+Pass `dialect: :b_feel` to select the DMN 1.6 business-friendly dialect for
+a single evaluation. For example, `Boxic.FEEL.evaluate("sum([])", %{}, dialect: :b_feel)`
+returns a decimal zero. The default dialect returns `nil` for this expression.
 
 ## License
 

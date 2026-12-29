@@ -28,7 +28,7 @@ defmodule Boxic.DMN.NoRaiseTest do
 
   defp decision_table(rules) do
     """
-    <definitions id="defs" name="table" namespace="urn:table">
+    <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="table" namespace="urn:table">
       <inputData id="value" name="Value"><variable name="Value" typeRef="number"/></inputData>
       <decision id="dec" name="Result">
         <variable name="Result"/>
@@ -45,7 +45,7 @@ defmodule Boxic.DMN.NoRaiseTest do
 
   defp typed(type, expression) do
     """
-    <definitions id="defs" name="typed" namespace="urn:typed">
+    <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="typed" namespace="urn:typed">
       <inputData id="in" name="In"><variable name="In" typeRef="#{type}"/></inputData>
       <decision id="dec" name="Out">
         <variable name="Out"/>
@@ -150,7 +150,7 @@ defmodule Boxic.DMN.NoRaiseTest do
     test "are reported by validate and evaluate" do
       assert_no_failures(@requirements, fn requirement ->
         xml = """
-        <definitions id="defs" name="requirements" namespace="urn:requirements">
+        <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="requirements" namespace="urn:requirements">
           <inputData id="in" name="In"><variable name="In"/></inputData>
           <decision id="dec" name="Out">
             <informationRequirement>#{requirement}</informationRequirement>

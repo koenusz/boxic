@@ -4,13 +4,13 @@ defmodule Boxic.DMN.CrashFixesTest do
   use ExUnit.Case
 
   defp load!(xml) do
-    assert {:ok, model} = Boxic.DMN.load_xml(xml)
+    assert {:ok, model} = Boxic.DMN.inspect_xml(xml)
     model
   end
 
   defp table_model(entries) do
     load!("""
-    <definitions id="defs" name="entries" namespace="urn:entries">
+    <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="entries" namespace="urn:entries">
       <inputData id="value" name="Value"><variable name="Value" typeRef="number"/></inputData>
       <decision id="dec" name="Result">
         <variable name="Result"/>
@@ -31,7 +31,7 @@ defmodule Boxic.DMN.CrashFixesTest do
 
   defp decision_model(variable_type, text) do
     load!("""
-    <definitions id="defs" name="typed" namespace="urn:typed">
+    <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="typed" namespace="urn:typed">
       <inputData id="in" name="In"><variable name="In" typeRef="#{variable_type}"/></inputData>
       <decision id="dec" name="Out">
         <variable name="Out"/>
@@ -64,7 +64,10 @@ defmodule Boxic.DMN.CrashFixesTest do
         assert {:error, errors} =
                  Boxic.DMN.evaluate(model, "Result", %{"Value" => Decimal.new(1)})
 
-        assert {:missing_entry_text, "bad", :input_entries, 0} in List.wrap(errors)
+        assert {:missing_entry_text, "bad", :input_entries, 0} in Enum.map(
+                 errors,
+                 & &1.details.validation_error
+               )
       end
     end
 
@@ -87,14 +90,17 @@ defmodule Boxic.DMN.CrashFixesTest do
         assert {:error, errors} =
                  Boxic.DMN.evaluate(model, "Result", %{"Value" => Decimal.new(1)})
 
-        assert {:missing_entry_text, "bad", :output_entries, 0} in List.wrap(errors)
+        assert {:missing_entry_text, "bad", :output_entries, 0} in Enum.map(
+                 errors,
+                 & &1.details.validation_error
+               )
       end
     end
 
     test "the position of the entry is reported" do
       model =
         load!("""
-        <definitions id="defs" name="positions" namespace="urn:positions">
+        <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="positions" namespace="urn:positions">
           <decision id="dec" name="Result">
             <decisionTable>
               <input><inputExpression><text>1</text></inputExpression></input>
@@ -122,7 +128,7 @@ defmodule Boxic.DMN.CrashFixesTest do
     test "an input expression without text is an error rather than a crash" do
       model =
         load!("""
-        <definitions id="defs" name="expression" namespace="urn:expression">
+        <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="expression" namespace="urn:expression">
           <decision id="dec" name="Result">
             <decisionTable>
               <input id="in"><inputExpression><text/></inputExpression></input>
@@ -141,7 +147,7 @@ defmodule Boxic.DMN.CrashFixesTest do
     test "a decision table inside a business knowledge model is checked when it is invoked" do
       model =
         load!("""
-        <definitions id="defs" name="bkm table" namespace="urn:bkm-table">
+        <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="bkm table" namespace="urn:bkm-table">
           <businessKnowledgeModel id="pick" name="pick">
             <variable name="pick"/>
             <encapsulatedLogic>
@@ -180,7 +186,7 @@ defmodule Boxic.DMN.CrashFixesTest do
       for kind <- ["requiredInput", "requiredDecision", "requiredKnowledge"] do
         model =
           load!("""
-          <definitions id="defs" name="no href" namespace="urn:no-href">
+          <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="no href" namespace="urn:no-href">
             <inputData id="in" name="In"><variable name="In"/></inputData>
             <decision id="dec" name="Out">
               <informationRequirement><#{kind}/></informationRequirement>
@@ -199,7 +205,7 @@ defmodule Boxic.DMN.CrashFixesTest do
     test "an empty href is an error as well" do
       model =
         load!("""
-        <definitions id="defs" name="empty href" namespace="urn:empty-href">
+        <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="empty href" namespace="urn:empty-href">
           <decision id="dec" name="Out">
             <informationRequirement><requiredInput href=""/></informationRequirement>
             <literalExpression><text>1</text></literalExpression>
@@ -279,7 +285,7 @@ defmodule Boxic.DMN.CrashFixesTest do
     test "non-finite values are rejected inside typed components too" do
       model =
         load!("""
-        <definitions id="defs" name="component" namespace="urn:component">
+        <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/" id="defs" name="component" namespace="urn:component">
           <itemDefinition name="Order">
             <itemComponent name="total"><typeRef>number</typeRef></itemComponent>
           </itemDefinition>

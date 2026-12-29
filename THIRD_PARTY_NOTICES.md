@@ -22,3 +22,16 @@ with the selected corpus:
 
 The vendored corpus is used only by Boxic's internal TCK harness. It is not
 included in the `boxic_feel` or `boxic_dmn` Hex packages.
+
+## OMG DMN 1.5 schemas
+
+`boxic_dmn` includes the normative `DMN15.xsd`, `DMNDI15.xsd`, `DI.xsd`, and
+`DC.xsd` machine-readable files published with
+<https://www.omg.org/spec/DMN/1.5>. Their checksums and source are recorded in
+`apps/boxic_dmn/priv/schema/dmn-1.5/MANIFEST`. These files remain subject to
+the OMG specification notices and terms and are not relicensed by Boxic's
+Apache-2.0 license.
+
+The DMN 1.6 model schema and its diagram dependencies are packaged in
+`apps/boxic_dmn/priv/schema/dmn-1.6`. See its MANIFEST for the OMG source
+and SHA-256 checksums. The same OMG notices and terms apply.
