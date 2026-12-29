@@ -7,6 +7,11 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Bind filters before evaluating predicates and apply DMN 1.6 comparison
+  rules to Booleans and strings with trailing NUL characters.
+- Correct omitted named arguments, higher-order list calls, decimal
+  underflow, large remainders, duration division and zoned arithmetic.
+- Accept valid timezone suffixes on XML Schema dates and enforce temporal bounds.
 - Support conditional range endpoints and grouped membership expressions.
 - Align XPath patterns and replacements with the XPath 2.0 comparison suite.
 - Separate duration subtypes and preserve decimal seconds in time literals.

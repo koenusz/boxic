@@ -357,7 +357,9 @@ policies, invalid aggregations, and invalid decision-service references.
 
 ## Testing and compliance
 
-We assess unreleased Boxic source `d03588e` as conforming to DMN 1.6 Level 3.
+DMN 1.6 Level 3 remains the target. A follow-up review found mandatory
+counterexamples in `d03588e`, so we withdrew that assessment. The regression
+tests now cover the reported failures.
 See the [requirements and limits](compatibility/level3/mandatory.md).
 The [current results](compatibility/level3/README.md)
 cover both TCK revisions and the native DMN 1.6 probes. The newer corpus
@@ -366,7 +368,7 @@ errors, failures or missing results. Both official corpora use DMN 1.5.
 
 The [DMN 1.6 audit](compatibility/audit-1.6/README.md) records release-specific gaps
 in named FEEL calls, B-FEEL recovery, table evaluation, validation, imports
-and export. The assessment above excludes those earlier releases.
+and export. Those results apply to the earlier releases.
 
 Boxic uses three complementary test layers:
 

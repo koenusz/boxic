@@ -2,10 +2,10 @@
 
 ## Unreleased Level 3 assessment
 
-The project assesses Boxic source `d03588e` as conforming to DMN 1.6 Level 3
-across the document, view, DMN and FEEL APIs. See the
-[review and limits](https://github.com/koenusz/boxic/blob/main/compatibility/level3/mandatory.md).
-This assessment excludes prior releases and separate interchange claims.
+A follow-up review found mandatory counterexamples at `d03588e`.
+Boxic has withdrawn that Level 3 assessment. The
+[review and regression tests](https://github.com/koenusz/boxic/blob/main/compatibility/level3/mandatory.md#review-regressions)
+cover the corrections in the unreleased source.
 
 ## Released profile
 

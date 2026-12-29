@@ -1,11 +1,24 @@
 # DMN 1.6 Level 3 mandatory requirements
 
-**Self-assessment · 2026-12-29** — Boxic at `d03588e` meets DMN 1.6
-Conformance Level 3 in our assessment. The implementation includes the
-DMN document editor, generated views, model evaluator and FEEL runtime.
-The review found no outstanding mandatory counterexample after the fixes.
-This is a project assessment of unreleased source. It carries no independent
-certification. Reopen the assessment for any reproducible mandatory failure.
+**Assessment withdrawn · 2026-12-29** — Review of `ea75037` identified
+mandatory counterexamples to the claim for `d03588e`. The changes through
+`64d8fc6` address the reported defects. Full Level 3 remains under review.
+
+## Review regressions
+
+The [targeted review](check_review.exs) found 35 failed checks in 43 examples including controls.
+All 43 passed on `64d8fc6`. Several share a cause. The count includes
+validator behavior and a separate B-FEEL check. The following tests preserve
+the cases and expand their coverage.
+
+| Finding | Fix and evidence |
+| --- | --- |
+| D1 and host input | [Decision binding](../../apps/boxic_dmn/test/decision_binding_test.exs) separates scoped decision results from XML IDs and caller fields. [Services](../../apps/boxic_dmn/test/service_scope_test.exs) seed declared input decisions. Only the 1.5 profile accepts a precomputed imported decision under its namespace, as exercised by 1162. Missing required host components yield null with or without a type ID. |
+| D2, D3 and B1 | [Boxed scope](../../apps/boxic_dmn/test/boxed_scope_test.exs) checks row dependencies in both directions, cycles, field shadowing, null predicates and per-cell language overrides through editing and serialization. |
+| F1–4 | [Filter and arithmetic tests](../../apps/boxic_feel/test/filter_and_arithmetic_test.exs) count predicate calls, check strict diagnostics, divide duration magnitudes directly and exercise fractional seconds across daylight saving time, year limits and timezone bounds. |
+| F5–9 | [FEEL regression tests](../../apps/boxic_feel/test/level_three_regression_test.exs) exercise Tables 55, 60, 64, 76 and 77. They cover Boolean ordering, NUL padding, missing named parameters, higher-order calls, underflow and large remainders. |
+| X1 | [Date strings](../../apps/boxic_feel/test/date_string_test.exs) and [XML data](../../apps/boxic_dmn/test/xml_data_test.exs) share calendar parsing for extended years and valid XML Schema timezone suffixes. |
+| V1–3 | [Completed documents](../../apps/boxic_dmn/test/document_validation_test.exs) check annotations, references and type names. [Views](../../apps/boxic_dmn/test/view_test.exs) accept legal XML prefixes. The [browser check](../../scripts/check_level3_views.exs) compares displayed whitespace in the input heading and rules. |
 
 ## Scope and evidence
 
@@ -102,7 +115,7 @@ all 22 passed.
    wildcard table with a default and a UNIQUE table with duplicate wildcard
    rows. Both now fail [validation](../../apps/boxic_dmn/test/document_table_coverage_test.exs).
    The analysis recognizes universal rows, literal domains, negation and
-   partitions of boolean, numeric, date and string domains. It stops at
+   enumerated Booleans and partitions of numeric, date and string domains. It stops at
    1,024 combinations or 32,768 work units. §§8.2.4, 8.2.11 and 10.3.2.10
    constrain valid tables and their evaluation. They do not require a
    complete static decision procedure. Dynamic predicates can still require

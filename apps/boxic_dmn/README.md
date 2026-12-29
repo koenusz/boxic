@@ -65,6 +65,11 @@ inspection does not grant executable or writable status.
 
 ## Edit and export decision tables
 
+In the normalized model, cells with an explicit `expressionLanguage` are
+`Boxic.DMN.Model.TableCell` structs carrying `text` and `expression_language`.
+Cells that inherit the language remain strings. Editing a cell's text
+preserves the declaration through XML export.
+
 `Boxic.DMN.Authoring.DecisionTable` provides immutable, ID-based operations for
 the structural edits a decision-table UI commonly performs. For example:
 
@@ -164,9 +169,8 @@ Boxic.DMN.Document.validate(document, imports: %{"urn:rates" => rates_xml})
 ```
 
 For UNIQUE tables, validation can detect overlaps among unconditional
-rows, enumerated values and supported numeric, date, boolean and string
-partitions. It also checks
-for defaults on tables known to cover the full domain. Enumeration stops
+rows, enumerated values (including Booleans) and supported numeric, date
+and string partitions. It also checks for defaults on tables known to cover the full domain. Enumeration stops
 at 1,024 combinations or 32,768 work units. Dynamic tests still need execution against actual
 inputs.
 

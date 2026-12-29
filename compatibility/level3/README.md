@@ -1,18 +1,16 @@
 # DMN 1.6 Level 3 verification
 
-**Project self-assessment** — We assess unreleased Boxic source `d03588e`
-as conforming to DMN 1.6 Level 3 under [OMG §§2.1–2.2](https://www.omg.org/spec/DMN/1.6/PDF)
-and clauses 6–8 and 10. The [mandatory requirement index](mandatory.md)
-records the review and its limits. The [property and presentation map](properties.md)
-covers creation and viewing. No known mandatory failure remains in this
-assessment. The tests sample the semantics and provide regression evidence.
-There is no independent certification. B-FEEL and full interchange are
-separate from this assessment.
+**Status** — The project withdrew the Level 3 assessment for `d03588e`
+after review uncovered mandatory failures. The [regression record](mandatory.md#review-regressions)
+describes the fixes and the [property and presentation map](properties.md)
+covers creation and viewing. These results document tested behavior under
+[OMG DMN 1.6](https://www.omg.org/spec/DMN/1.6/PDF) §§2.1–2.2 and clauses 6–8
+and 10. B-FEEL and full interchange are assessed separately.
 
 ## Results on 2026-12-29
 
 The [original assessment](../audit-1.6/README.md) records the release
-behavior at `7465420`. The latest reports identify clean source `d03588e`,
+behavior at `7465420`. The latest reports identify clean source `64d8fc6`,
 Elixir 1.20.0 and OTP 29. The package versions in
 the metadata still identify the previous releases. Use the source commit
 to reproduce these unreleased results.
@@ -44,8 +42,8 @@ two classes. The gate checks case identities and allowance categories.
 Tolerance remains a comparison convention, separate from decimal128
 conformance.
 
-The full umbrella run passed 1,030 checks, including two doctests. The FEEL
-package contributed 777, DMN 229 and the TCK runner 24. These counts are
+The full umbrella run passed 1,060 checks, including two doctests. The FEEL
+package contributed 791, DMN 245 and the TCK runner 24. These counts are
 separate from the two result-node counts above.
 
 ## Native and derived evidence
@@ -73,6 +71,8 @@ separate from the two result-node counts above.
 - The [799 observations](probes.tsv) replay the frozen 1.6 probes. They
   include controls and deliberately invalid inputs. The checker compares
   each observation, with explicit assertions for key corrected behaviors.
+  For C5 the source and AST paths must both return `[2]` without logging
+  a type error for the valid filter. This corrects two saved log expectations.
   It removes log timestamps and omits the interleaved parallel log, whose
   order and truncation vary. It retains the parallel result counts.
 - The [local adaptation](../../scripts/check_level3_adaptation.exs) changes
@@ -144,6 +144,7 @@ bash scripts/verify_tck_pin.sh
 mix test --timeout 240000
 mix run scripts/check_level3.exs
 mix run --no-compile compatibility/level3/check_mandatory.exs
+mix run --no-compile compatibility/level3/check_review.exs
 mix run --no-compile compatibility/level3/check_xpath.exs
 mix run --no-compile scripts/check_level3_documents.exs
 mix run --no-compile scripts/check_level3_adaptation.exs

@@ -27,6 +27,8 @@ def probes(path):
         require(line == saved, f"{line} differs from {saved}")
         key, dialect, surface, arg, result, log = line.split("\t")
         require("{:raised," not in result, line)
+        if key == "C5" and dialect == "feel":
+            require(result == '{:ok, [Decimal.new("2")]}' and log == '""', line)
         if key == "D":
             if dialect == "feel":
                 strict = arg.endswith("strict")

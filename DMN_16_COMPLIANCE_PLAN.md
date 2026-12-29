@@ -14,9 +14,13 @@ by evidence. Track B-FEEL and interchange separately. Preserve the 1.5 pin.
 
 ## Current verification
 
-**Goal met in the project self-assessment at `d03588e`.** No known mandatory
-failure remains after the review. This assessment applies to the tested
-source only and carries no independent certification.
+**Reopened after review.** We withdrew the assessment at `d03588e`.
+The follow-up review identified errors in decision binding, expression
+evaluation, data conversion and presentation. The
+[regression record](compatibility/level3/mandatory.md#review-regressions)
+links each group to the checks added for `64d8fc6`. The current evidence
+supports those corrections. A new Level 3 claim needs reassessment across
+all applicable provisions.
 
 See the [Level 3 results and limits](compatibility/level3/README.md)
 for the current source, including the native probes, both TCK runs and the

@@ -7,6 +7,16 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- Separate decision evaluation from caller fields and XML IDs. Preserve
+  declared service inputs and explicit namespace inputs for imported
+  decisions in the DMN 1.5 profile.
+- Evaluate relation and compound output rows in dependency order. Honor
+  context fields and null predicates in boxed filters.
+- Preserve table cell language overrides in evaluation, editing and export.
+  Cells declaring a language now use `Boxic.DMN.Model.TableCell`. Cells
+  inheriting their language remain strings.
+- Validate annotation names, association targets and type references.
+  Preserve significant spaces in rendered table headings.
 - Preserve XML instance prefixes with `XMLData.qualified_context/2` and
   bind externally selected text with `Document.bind_imported_values/2`.
 - Check decision table coverage across supported input partitions and
