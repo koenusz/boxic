@@ -42,6 +42,9 @@ th,td{border:1px solid #233d4b;text-align:center;padding:10px 12px;min-width:4em
 th{background:#e8eff4;font-weight:550}
 th.out{background:#e3f3ed}
 th.note{background:#fff3d8}
+.function>tbody>tr>th{width:3.5em;min-width:3.5em}
+.filter>tbody>tr>th{width:1.75em;min-width:1.75em;padding:4px}
+.items>tbody>tr+tr>td{border-top:4px double}
 .in+.out,.out+.note{border-left:4px double}
 .rules>thead>tr:last-child>*,.rules>thead>tr>th[rowspan]{border-bottom:4px double}
 .rules>thead td small{display:block;font-weight:400;font-style:italic;white-space:pre-wrap}

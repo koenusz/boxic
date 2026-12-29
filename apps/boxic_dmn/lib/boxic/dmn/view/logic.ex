@@ -64,10 +64,13 @@ defmodule Boxic.DMN.View.Logic do
   defp box(tag, node, title) when tag in ["encapsulatedLogic", "functionDefinition"] do
     parameters = Enum.map_join(all(node, "formalParameter"), ", ", &name/1)
 
-    grid([
-      pair(attr(node, "kind") || "FEEL", ["(", escape(parameters), ")"]),
-      wide(nested(node, title), 2)
-    ])
+    grid(
+      [
+        pair(String.first(attr(node, "kind") || "FEEL"), ["(", escape(parameters), ")"]),
+        wide(nested(node, title), 2)
+      ],
+      "function"
+    )
   end
 
   defp box("relation", node, _) do
@@ -81,17 +84,20 @@ defmodule Boxic.DMN.View.Logic do
     ])
   end
 
-  defp box("list", node, _), do: grid(Enum.map(expressions(node), &wide(box(&1, ""), 1)))
+  defp box("list", node, _), do: grid(Enum.map(expressions(node), &wide(box(&1, ""), 1)), "items")
 
   defp box("conditional", node, _) do
     grid(for key <- ~w(if then else), do: pair(key, nested(one(node, key), "")))
   end
 
   defp box("filter", node, _) do
-    grid([
-      wide(nested(one(node, "in"), ""), 1),
-      wide(["<div class=inline>[", nested(one(node, "match"), ""), "]</div>"], 1)
-    ])
+    grid(
+      [
+        wide(nested(one(node, "in"), ""), 3),
+        row([header("["), cell(nested(one(node, "match"), "")), header("]")])
+      ],
+      "filter"
+    )
   end
 
   defp box(tag, node, _) when tag in ~w(for some every) do
@@ -105,6 +111,7 @@ defmodule Boxic.DMN.View.Logic do
   end
 
   defp grid(content), do: ["<table><tbody>", content, "</tbody></table>"]
+  defp grid(content, class), do: ["<table class=", class, "><tbody>", content, "</tbody></table>"]
   defp row(cells), do: ["<tr>", cells, "</tr>"]
 
   defp wide(content, span),

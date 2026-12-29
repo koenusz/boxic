@@ -64,6 +64,26 @@ and diagram geometry. They do not prove every expression is well typed.
   shape to the adjoining name box and expression. A diagram override changes
   the shape label while the logic box retains the artifact name.
 
+## Figure comparisons
+
+Run `MIX_ENV=test mix run --no-start scripts/check_level3_views.exs` from the
+repository root with Google Chrome or Chromium installed. Set `CHROME` to
+the executable path if needed. The [browser check](../../scripts/check_level3_views.exs)
+uses a temporary local test harness. The generated view remains script-free.
+
+| DMN 1.6 figures | Comparison and findings |
+| --- | --- |
+| 6-6 and 6-7 | Two expanded services show the divider only when an internal decision exists. The invoked service appears separately with its plus marker. The check measures the output and internal shapes on either side of the divider. |
+| 8-5 and 8-6 | A horizontal table places the hit indicator above rule numbers. Its domain row aligns with inputs and compound outputs. The browser checks the double separators, annotation boundary and underlined default. |
+| 10-1, 10-4, 10-6, 10-16 and 10-17 | A decision links to its adjoining name box. A context result contains a conditional with a nested table as its predicate and a named invocation as its consequent. |
+| 10-12, 10-15 and 10-18–19 | Figure comparison identified and corrected the single list dividers, full function kind names and inline filter brackets. Vertical list entries now have double dividers. Function headings show F, J, P or O beside the parameters. The filter places the collection above three cells containing the opening bracket, predicate and closing bracket. |
+
+The browser check passed at 390, 768 and 1280 CSS pixels. It also checks
+arrow endpoints, label selection across two diagrams and an import whose
+decision ID collides with a local one. The foreign reference stays unresolved
+and its local target remains visible. These checks cover generated layouts.
+They do not load remote documents, execute the fixture or compare pixel images.
+
 ## Checks and boundaries
 
 [View tests](../../apps/boxic_dmn/test/view_test.exs) check labels, escaping,
@@ -76,7 +96,8 @@ compares all 160 converted property trees and exercises HTML generation.
 Layout is generated using the first diagram's label overrides. Original
 geometry, diagrams in other documents and multiple authored layouts are
 outside this view. The renderer uses the permitted horizontal layout for
-all tables, including ones with a different preferred orientation (§8.3.1). The checks exercise examples of each mechanism. They
+all tables, including ones with a different preferred orientation (§8.3.1).
+The checks exercise examples of each mechanism. They
 do not establish that every valid attribute combination has a correct
 visual representation. The mapping is independent of the normalized
 [executable writer's limits](../../apps/boxic_dmn/CONSTRUCT_CAPABILITY_LEDGER.md).

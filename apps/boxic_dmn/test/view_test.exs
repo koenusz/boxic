@@ -167,4 +167,28 @@ defmodule Boxic.DMN.ViewTest do
       assert page =~ "<tr><th>2</th><td class=in><code>18</code>"
     end
   end
+
+  test "boxed functions use the kind initial and filters enclose the predicate in its own row" do
+    for kind <- ~w(FEEL Java PMML ONNX) do
+      xml =
+        doc("""
+        <businessKnowledgeModel name="Select">
+          <encapsulatedLogic kind="#{kind}"><formalParameter name="xs"/>
+            <filter>
+              <in><list><literalExpression><text>1</text></literalExpression><literalExpression><text>2</text></literalExpression></list></in>
+              <match><literalExpression><text>item &gt; 1</text></literalExpression></match>
+            </filter>
+          </encapsulatedLogic>
+        </businessKnowledgeModel>
+        """)
+
+      assert {:ok, page} = View.html(xml)
+
+      assert page =~
+               "<table class=function><tbody><tr><th>#{String.first(kind)}</th><td>(xs)</td></tr>"
+
+      assert page =~ "<table class=filter><tbody><tr><td colspan=3><table class=items>"
+      assert page =~ "<tr><th>[</th><td><code>item &gt; 1</code></td><th>]</th></tr>"
+    end
+  end
 end
