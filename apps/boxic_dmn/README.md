@@ -6,10 +6,10 @@ evaluation and does not require a JVM.
 
 ## Installation
 
-The current source uses OTP's `xmerl` SAX parser and compiles validation
-rules from the packaged DMN 1.5 and 1.6 schemas. No external XML command
-is needed at runtime. If you install 0.5.0 from Hex, that release still
-requires `xmllint` (`libxml2-utils` on Debian and Ubuntu) for strict loading.
+Use Elixir 1.20.x. Boxic DMN 0.6.0 includes `boxic_feel ~> 0.5.0` as a
+dependency and uses OTP's `xmerl` SAX parser. Schema rules compile from the
+packaged DMN 1.5 and 1.6 XSDs. No system XML executable is required.
+
 The XML writer supports both versions. DMN 1.6 models can use B-FEEL and direct
 business knowledge model evaluation through `Boxic.DMN.evaluate_bkm/3`.
 
@@ -18,7 +18,7 @@ Add `boxic_dmn` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_dmn, "~> 0.5.0"}
+    {:boxic_dmn, "~> 0.6.0"}
   ]
 end
 ```
@@ -31,7 +31,11 @@ Load XML explicitly, validate its normalized model, and evaluate a decision:
 xml = """
 <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/"
   id="example" name="Example" namespace="https://example.com/boxic">
+  <inputData id="person" name="name">
+    <variable name="name" typeRef="string"/>
+  </inputData>
   <decision id="greeting" name="Greeting">
+    <informationRequirement><requiredInput href="#person"/></informationRequirement>
     <literalExpression>
       <text>"Hello " + name</text>
     </literalExpression>
@@ -142,7 +146,24 @@ BOXIC_DMN_HEX_BUILD=true mix hex.build
 BOXIC_DMN_HEX_BUILD=true mix hex.publish
 ```
 
-## 0.5.0 evaluation and editing changes
+## Upgrading from 0.5.0
+
+1. Change the DMN version constraint to `~> 0.6.0` and run
+   `mix deps.update boxic_dmn`. Keep any direct FEEL dependency at `~> 0.5.0`.
+2. Run `Boxic.DMN.validate_xml_schema/1` on your models. Move any
+   `itemDefinition` elements after imports and before the first decision
+   or input. Some older system validators accepted them out of order.
+3. Match schema errors on `:xml_schema_invalid`. Use `details.reason`
+   for a short atom such as `:missing_attribute`. Replace consumers of
+   `details.validator_output` and remove handling for `:schema_validator_unavailable`.
+4. After upgrading all Boxic DMN deployments, remove `xmllint` from
+   runtime images if no other software uses it. Boxic 0.5.0 still needs it.
+
+For OTP 27 deployments we recommend a current 27.3 patch. The DMN suite
+passed repeatedly on 27.3.4.21. We observed intermittent VM crashes on
+the original 27.3 during testing and have not confirmed the cause.
+
+## Evaluation and editing
 
 Use `error_mode: :strict` on `evaluate/4`, `evaluate_bkm/4` or
 `evaluate_service/4` to stop on the first semantic error and return
@@ -197,7 +218,7 @@ File.write!("decision.html", html)
 
 ## Compatibility
 
-Boxic 0.5.0 combines the document editor, view, evaluator and FEEL for
+Boxic combines the document editor, view, evaluator and FEEL for
 [DMN 1.6 Level 3](CONFORMANCE.md) under the project self-assessment.
 Against the vendored official DMN Technology
 Compatibility Kit revision `0456e1a2fa5b9c2382cc7380cc6b95f0031e4793`, the

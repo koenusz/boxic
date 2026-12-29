@@ -77,7 +77,15 @@ defmodule Boxic.DMN do
           {:ok, Model.t()} | {:error, load_error() | [Boxic.DMN.Diagnostic.t()]}
   defdelegate inspect_xml(xml), to: Loader
 
-  @doc "Validates XML against the packaged normative DMN 1.5 or 1.6 schema."
+  @doc """
+  Validates XML against the packaged DMN 1.5 or 1.6 schema on the BEAM.
+
+  Returns `:ok` or `{:error, diagnostics}`. For `:xml_schema_invalid`,
+  `details.reason` identifies the violation, for example `:missing_attribute`.
+  Since 0.6.0 validation runs without `xmllint` or temporary XML files.
+
+  Use `load_xml/1` to check the executable model as well.
+  """
   @spec validate_xml_schema(String.t()) :: :ok | {:error, [Boxic.DMN.Diagnostic.t()]}
   defdelegate validate_xml_schema(xml), to: SchemaValidator, as: :validate
 

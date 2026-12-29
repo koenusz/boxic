@@ -18,8 +18,13 @@ umbrella project containing:
 
 ## Quick start
 
-The current source validates DMN 1.5 and 1.6 XML on the BEAM. Released
-`boxic_dmn` 0.5.0 still needs `xmllint` for strict loading. FEEL runs independently.
+Add `{:boxic_dmn, "~> 0.6.0"}` to your application for DMN 1.5 and 1.6.
+It includes FEEL and validates XML on the BEAM without a system executable.
+For standalone FEEL, use `{:boxic_feel, "~> 0.5.0"}`.
+See [upgrading from DMN 0.5.0](apps/boxic_dmn/README.md#upgrading-from-050)
+for changes to diagnostics, XML ordering and deployment.
+
+To run this repository locally with Elixir 1.20.x, use the umbrella root.
 
 ```bash
 mix deps.get

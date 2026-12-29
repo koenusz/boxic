@@ -4,11 +4,14 @@ Use this checklist independently for `boxic_feel` and `boxic_dmn` releases.
 Track the broader publication-readiness work in
 [`HEX_RELEASE_READINESS_PLAN.md`](HEX_RELEASE_READINESS_PLAN.md).
 
-## Next FEEL and DMN release
+## DMN schema validation
 
-- [ ] Increment both minor versions for the semantic error contract. Publish
-      FEEL first. Raise the DMN Hex dependency floor to the release providing
-      `Boxic.FEEL.Diagnostics` and test with the published dependency.
+- [ ] Compare the native validator with `xmllint` using
+      `mix run scripts/check_dmn_schema.exs`. Review any disagreement
+      against the bundled XSDs. Only this development check needs
+      `libxml2-utils` on Debian or Ubuntu.
+- [ ] Exercise the staged DMN package with an empty runtime PATH in
+      the clean-consumer smoke test. Verify the published FEEL dependency.
 - [ ] Run the [Level 3 checks](compatibility/level3/README.md) and review any
       changed native values, diagnostics or comparator allowances.
 

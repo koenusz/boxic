@@ -1,16 +1,16 @@
 # DMN capability contract
 
-## 0.5.0 Level 3 assessment
+## DMN 1.6 Level 3 assessment
 
 Boxic self-assesses the combined DMN 1.6 document editor, view, evaluator
 and FEEL implementation at Level 3 for `98a5a7d`. The
 [reassessment](https://github.com/koenusz/boxic/blob/main/compatibility/level3/reassessment.md)
 records the scope and evidence. The earlier assessment of `d03588e` stays
-withdrawn. The 0.5.0 view omits the XML panel. Document provides full property access.
+withdrawn. Use Document for property access and View for diagrams and boxed logic.
 
 ## Released profile
 
-Boxic DMN 0.5 retains the DMN 1.5 executable and output profile. The
+Boxic DMN 0.6 retains the DMN 1.5 executable and output profile. The
 profile is identified by:
 
 - MODEL: `https://www.omg.org/spec/DMN/20230324/MODEL/`
@@ -85,15 +85,15 @@ growing the BEAM atom table. Other extension names receive
 `:unsupported_xml_name`. Recognized extensions are still fidelity-loss content
 and therefore block serialization.
 
-The current source compiles DMN schema rules at build time from both bundled
+Boxic DMN 0.6.0 compiles DMN schema rules at build time from both bundled
 XSD families. The BEAM validator enforces content order, cardinality, type
 extensions, substitution groups, local declarations, namespace constraints,
-ID uniqueness and scalar restrictions. It reports a bounded reason in
-`:xml_schema_invalid` diagnostics. It does not retrieve schemas supplied by
+ID uniqueness and scalar restrictions. The `:xml_schema_invalid` diagnostic reports a bounded
+atom in `details.reason`. Version 0.5.0 returned process output instead. It does not retrieve schemas supplied by
 a document or compile arbitrary XSDs. Lax extension wildcards validate
 known declarations and allow unknown foreign content.
 
-The 0.5.0 release uses `xmllint`. For development, run
+Only the development comparison requires `xmllint` in 0.6.0. Run
 `mix run scripts/check_dmn_schema.exs` from the umbrella root to compare
 both profiles with `xmllint --nonet`. libxml2 2.9.14 accepts an item definition
 after a decision. Boxic follows the `tDefinitions` sequence and rejects

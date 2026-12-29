@@ -5,12 +5,17 @@ All notable changes to `boxic_dmn` will be documented in this file.
 The project follows Semantic Versioning. While the package is below version
 1.0.0, breaking changes increment the minor version.
 
-## Unreleased
+## 0.6.0 - 2026-12-29
 
-- Validate DMN 1.5 and 1.6 on the BEAM without a system XML executable
-  or temporary model files. Schema diagnostics now expose `details.reason`
-  in place of subprocess output. Place item definitions before decisions
-  as required by the schema, even on systems whose libxml2 accepted either order.
+- Validate DMN 1.5 and 1.6 XML on the BEAM using OTP's SAX parser and
+  rules compiled from the bundled schemas. Loading, editing and export
+  no longer require `xmllint` or temporary XML files.
+- **Breaking change**. For `:xml_schema_invalid`, read `details.reason`
+  instead of `details.validator_output`. The external validator error
+  `:schema_validator_unavailable` no longer occurs.
+- Place `itemDefinition` elements before decisions in both XML versions.
+  Earlier releases could accept the reverse order on some libxml2 versions.
+- Continue to use `boxic_feel ~> 0.5.0`.
 
 ## 0.5.0 - 2026-12-29
 

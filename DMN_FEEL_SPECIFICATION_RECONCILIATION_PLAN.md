@@ -182,13 +182,9 @@ Rules:
 2. Record source URLs, checksums, specification version, and redistribution
    notices. The authoritative source is the OMG DMN 1.5 release.
 3. Validate imported XML and generated XML with the same packaged schema family.
-4. Use the packaged schema through a narrow runtime adapter. OTP's
-   `xmerl_xsd` cannot compile the normative DMN 1.5 derivation graph, and the
-   evaluated Hex alternatives either accepted invalid restrictions or bundled
-   an obsolete libxml2. This release therefore uses `xmllint --nonet` and
-   returns `:schema_validator_unavailable` when the executable is absent. This
-   constraint is part of the published runtime contract and clean-consumer
-   smoke test.
+4. Compile the bundled DMN 1.5 and 1.6 schema families into BEAM rules.
+   Version 0.6.0 replaces the earlier external adapter. Keep `xmllint`
+   as a development reference and test runtime operations with an empty PATH.
 5. Disable DTDs, external entities, network access, and arbitrary local-file
    resolution.
 6. Enforce documented XML size, depth, node-count, and diagnostic-count limits
