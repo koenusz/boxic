@@ -8,7 +8,8 @@ defmodule Boxic.FEEL.Types do
     Duration,
     ExternalFunctions,
     Function,
-    Range
+    Range,
+    Semantics
   }
 
   @primitives ~w(Any Null string number boolean date time date_time year_month day_time)
@@ -309,20 +310,9 @@ defmodule Boxic.FEEL.Types do
   end
 
   defp infer({:filter, source, predicate}, bindings) do
-    item = element(infer(source, bindings))
-
-    fields =
-      case item do
-        {:context, fields} -> fields
-        _ -> %{}
-      end
-
-    scope = bindings |> Map.merge(fields) |> Map.put("item", item)
-
-    case infer(predicate, scope) do
-      "number" -> item
-      "boolean" -> {:list, item}
-      _ -> :unknown
+    case selected_item(source, predicate, bindings) do
+      {:ok, expr} -> infer(expr, bindings)
+      :unknown -> filter_type(source, predicate, bindings)
     end
   end
 
@@ -369,6 +359,38 @@ defmodule Boxic.FEEL.Types do
   end
 
   defp infer(_, _), do: :unknown
+
+  # Select the syntax of a known position before combining element types.
+  # Unknown positions still use the common type of the whole collection.
+  defp selected_item({:list, items}, index, bindings) do
+    with {:literal, %Decimal{} = n} <- known(index, bindings),
+         true <- Decimal.integer?(n) and Decimal.compare(Decimal.abs(n), length(items)) != :gt,
+         position when position != 0 <- Decimal.to_integer(n) do
+      {:ok, Enum.at(items, if(position > 0, do: position - 1, else: position))}
+    else
+      _ -> :unknown
+    end
+  end
+
+  defp selected_item(_, _, _), do: :unknown
+
+  defp filter_type(source, predicate, bindings) do
+    item = element(infer(source, bindings))
+
+    fields =
+      case item do
+        {:context, fields} -> fields
+        _ -> %{}
+      end
+
+    scope = bindings |> Map.merge(fields) |> Map.put("item", item)
+
+    case infer(predicate, scope) do
+      "number" -> item
+      "boolean" -> {:list, item}
+      _ -> :unknown
+    end
+  end
 
   defp compatible_call?(args, params, bindings) do
     length(args) == length(params) and
@@ -475,9 +497,45 @@ defmodule Boxic.FEEL.Types do
     end
   end
 
+  defp known({:filter, source, index}, bindings) do
+    case selected_item(source, index, bindings) do
+      {:ok, expr} -> known(expr, bindings)
+      :unknown -> nil
+    end
+  end
+
+  defp known({:unary, :negate, expr}, bindings) do
+    case known(expr, bindings) do
+      {:literal, %Decimal{} = n} -> {:literal, Decimal.negate(n)}
+      _ -> nil
+    end
+  end
+
+  defp known({:binary, op, left, right}, bindings) when op in [:eq, :neq, :plus] do
+    with {:literal, a} <- known(left, bindings), {:literal, b} <- known(right, bindings) do
+      constant(op, a, b)
+    else
+      _ -> nil
+    end
+  end
+
   defp known({:literal, _} = expr, _), do: expr
   defp known({:list, _} = expr, _), do: expr
   defp known(_, _), do: nil
+
+  # Bound string growth when a context repeatedly doubles prior entries.
+  defp constant(:plus, a, b)
+       when is_binary(a) and is_binary(b) and byte_size(a) + byte_size(b) <= 65_536,
+       do: {:literal, a <> b}
+
+  defp constant(op, a, b) when op in [:eq, :neq] do
+    case Semantics.equal(a, b) do
+      result when is_boolean(result) -> {:literal, if(op == :eq, do: result, else: not result)}
+      _ -> nil
+    end
+  end
+
+  defp constant(_, _, _), do: nil
 
   defp callable({:identifier, name} = expr, bindings) do
     case ExternalFunctions.resolve(bindings.closure, name) do

@@ -158,4 +158,34 @@ defmodule Boxic.FEEL.TypeInferenceTest do
 
     refute_received :called
   end
+
+  test "Table 62 preserves the result of a known branch, list position or literal concatenation" do
+    for {body, type} <- [
+          {~s|[1,"x"][1]|, "number"},
+          {~s|[1,"x"][-1]|, "string"},
+          {~s|if 1 = 1 then 1 else "x"|, "number"},
+          {~s|if 1.0 != 1 then 1 else "x"|, "string"},
+          {~s|duration("P" + "1D")|, "days and time duration"},
+          {~s|duration("P" + ["1D","3M"][2])|, "years and months duration"}
+        ] do
+      assert {:ok, true} = FEEL.evaluate("(function() #{body}) instance of function<> -> #{type}"),
+             body
+    end
+
+    assert {:ok, false} =
+             FEEL.evaluate(~s|(function() [1,"x"][1]) instance of function<> -> string|)
+  end
+
+  test "type inspection skips calls in predicates and in unselected literals" do
+    registry = FEEL.ExternalFunctions.new([{"probe", fn -> send(self(), :called) end, []}])
+
+    for body <- ["if 1 = 1 then 1 else probe()", "[probe(),1][2]", "if probe() = 1 then 1 else 2"] do
+      assert {:ok, true} =
+               FEEL.evaluate("(function() #{body}) instance of function<> -> number", %{},
+                 external_functions: registry
+               )
+    end
+
+    refute_received :called
+  end
 end
