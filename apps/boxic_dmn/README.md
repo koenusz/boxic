@@ -11,7 +11,7 @@ Add `boxic_dmn` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_dmn, "~> 0.2.0"}
+    {:boxic_dmn, "~> 0.3.0"}
   ]
 end
 ```

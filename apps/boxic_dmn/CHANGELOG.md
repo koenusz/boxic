@@ -7,6 +7,11 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+## 0.3.0 - 2026-07-24
+
+- **Breaking:** accept DMN 1.5 (`20230324`) as the sole executable and emitted
+  profile; older documents remain available only through best-effort
+  inspection.
 - Make formally released DMN 1.5 (`20230324`) the sole executable and emitted
   profile; retain explicit best-effort inspection for older documents.
 - Add strict schema/profile/model loading, packaged normative schemas, bounded
@@ -19,6 +24,9 @@ The project follows Semantic Versioning. While the package is below version
 - Isolate trusted external functions from model input, define built-in
   precedence, and redact host failures.
 - Publish the conformance contract and construct capability ledger.
+- Validate all 1,485 selected DMN cases against TCK revision
+  `a162739daee85fb28e9d3bec2f306505992dae0f` without failures, errors,
+  missing cases, or unsupported cases.
 
 ## 0.2.0 - 2026-07-19
 

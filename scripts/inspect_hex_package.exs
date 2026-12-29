@@ -4,7 +4,7 @@ defmodule Boxic.InspectHexPackage do
   @outer_files ~w(VERSION CHECKSUM metadata.config contents.tar.gz)
   @required_files ~w(mix.exs README.md LICENSE CHANGELOG.md)
   @forbidden_prefixes ~w(test/ compatibility/ artifacts/ scripts/ tck/ vendor/)
-  @versions %{"boxic_feel" => "0.1.0", "boxic_dmn" => "0.2.0"}
+  @versions %{"boxic_feel" => "0.2.0", "boxic_dmn" => "0.3.0"}
 
   def run([app, archive]) when app in ~w(boxic_feel boxic_dmn) do
     archive = Path.expand(archive)
@@ -94,7 +94,7 @@ defmodule Boxic.InspectHexPackage do
 
       requirement ->
         requirement = requirement |> normalize() |> Map.new()
-        assert_equal!("boxic_feel requirement", requirement["requirement"], "~> 0.1.0")
+        assert_equal!("boxic_feel requirement", requirement["requirement"], "~> 0.2.0")
     end
   end
 

@@ -11,7 +11,7 @@ Add `boxic_feel` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_feel, "~> 0.1.0"}
+    {:boxic_feel, "~> 0.2.0"}
   ]
 end
 ```
@@ -36,7 +36,7 @@ All public entry points return `{:ok, value}` or
 ## Compatibility
 
 Against the vendored official DMN Technology Compatibility Kit revision
-`0dbcaf9b98bc3af4e36d44a7aed95e9e85703a13`, Boxic passes 2,042 of the 2,060
+`a162739daee85fb28e9d3bec2f306505992dae0f`, Boxic passes 2,042 of the 2,060
 selected FEEL cases. The remaining 18 are Java external-function integration
 cases and are reported explicitly as unsupported. Compatibility on the
 supported scope is 100%.

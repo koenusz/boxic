@@ -1,8 +1,8 @@
 defmodule BoxicDmn.MixProject do
   use Mix.Project
 
-  @version "0.2.0"
-  @boxic_feel_requirement "~> 0.1.0"
+  @version "0.3.0"
+  @boxic_feel_requirement "~> 0.2.0"
   @source_url "https://github.com/koenusz/boxic"
 
   def project do
