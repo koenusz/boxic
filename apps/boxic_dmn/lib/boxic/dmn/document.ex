@@ -50,6 +50,35 @@ defmodule Boxic.DMN.Document do
   @spec validate(binary() | Element.t(), keyword()) :: :ok | {:error, term()}
   def validate(document, opts \\ []), do: Boxic.DMN.Document.Checks.validate(document, opts)
 
+  @type imported_values_key ::
+          {String.t(), String.t() | nil, String.t(), String.t() | nil, String.t()}
+
+  @doc """
+  Materialize DMN 1.6 §7.3.5 imported literal sources in a new document tree.
+
+  Supply already selected **expression source text** for each exact key
+  `{namespace, locationURI, importType, expressionLanguage, importedElement}`
+  from the `importedValues` element. Use `nil` for omitted location or selector
+  language. Selectors match verbatim, including whitespace. For example,
+
+      key = {"urn:rules", nil, "application/xml", "urn:xpath", "/rules/price"}
+      {:ok, bound} = Document.bind_imported_values(tree, %{key => "amount * 2"})
+      :ok = Document.validate(bound)
+      {:ok, xml} = Document.render(bound)
+      {:ok, model} = Boxic.DMN.load_xml(xml)
+
+  The caller is responsible for selection, provenance, consistency with the
+  literal’s expression language, and trust in the supplied code. This operation
+  checks the XML and nonblank UTF-8 bindings. It never fetches a resource,
+  evaluates selectors or runs the supplied source. The containing literal
+  retains its own language. Apply separately to each imported document.
+  Missing bindings return `{:error, {:missing_imported_values_binding, key}}`.
+  """
+  @spec bind_imported_values(Element.t(), %{optional(imported_values_key()) => String.t()}) ::
+          {:ok, Element.t()} | {:error, term()}
+  def bind_imported_values(tree, bindings),
+    do: Boxic.DMN.Document.ImportedValues.bind(tree, bindings)
+
   defp definitions_root(root) do
     if List.last(String.split(root.name, ":")) == "definitions",
       do: :ok,
