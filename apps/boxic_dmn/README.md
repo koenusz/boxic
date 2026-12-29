@@ -136,6 +136,20 @@ BOXIC_DMN_HEX_BUILD=true mix hex.build
 BOXIC_DMN_HEX_BUILD=true mix hex.publish
 ```
 
+## Unreleased evaluation and editing changes
+
+Use `error_mode: :strict` on `evaluate/4`, `evaluate_bkm/4` or
+`evaluate_service/4` to stop on the first semantic error and return
+`{:ok, nil}`. The default `:lenient` mode reports errors and continues
+with null. Supply `on_diagnostic: fn event -> ... end` to collect
+severity, code and operation. The default destination is Logger.
+Structural errors such as missing required input still return errors.
+
+Use `Boxic.DMN.Document.read/1` and `render/1` to inspect and edit ordered
+DMN 1.6 properties, including metadata outside the executable model.
+`Boxic.DMN.XMLData.context/2` converts XML instance data into a FEEL
+context using caller-supplied types. Neither API fetches remote schemas.
+
 ## Compatibility
 
 Boxic supports DMN 1.5 and selected DMN 1.6 features. Against the vendored official DMN Technology

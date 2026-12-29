@@ -7,6 +7,16 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- **Breaking**. Semantic errors now report diagnostics and generally return
+  null. Use `error_mode: :strict` to stop on the first semantic error or
+  `:lenient` to continue. Supply `:on_diagnostic` to receive events instead
+  of logging them. Unknown evaluation options are rejected.
+- Resolve names by token sequence and scope, including Unicode whitespace.
+  Use `parse/2` when a name could also be an arithmetic expression.
+- Resolve local context dependencies, report cycles, preserve three-valued
+  quantification and parse lists of unary tests without splitting strings.
+- Expand named built-in signatures, including intervals, sort and time.
+
 - Support named list arguments to count, sum, min, max and mean. Apply
   B-FEEL numeric filtering to named aggregate lists.
 - Bind omitted named function arguments to null and support multiple

@@ -44,12 +44,14 @@ mix tck.writer --profile implemented
 The writer audit loads each distinct selected DMN model, applies serialization
 preflight, writes and reloads supported models, and verifies byte idempotence.
 It reports supported, explicitly rejected, and failed counts separately.
-Documents from a DMN namespace other than Boxic's pinned output version are
-expected rejections rather than implicit conversions.
+The implemented profile selects 74 distinct models at the current pin.
+All 74 were rejected at serialization preflight, with zero failed writes.
+Native round trips are tested separately.
 
-For the pinned revision and implemented profile, the writer audit finds 69
-distinct models: 0 supported, 69 rejected for `:dmn_version_mismatch`, and 0
-failed.
+Run `MIX_ENV=test mix run scripts/check_level3.exs` for the whole pin,
+including expected-error diagnostics and case identity checks. See
+[Level 3 evidence](../../compatibility/level3/README.md) for the comparison
+checkout, native observations and independent comparator checks.
 
 Run a complete, non-blocking compatibility snapshot explicitly:
 

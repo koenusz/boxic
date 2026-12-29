@@ -7,12 +7,12 @@ it does not mean every legal combination is modeled.
 | Construct | Schema | Representation | Evaluation | Serialization | Authoring | Evidence / blocked diagnostic |
 | --- | --- | --- | --- | --- | --- | --- |
 | definitions metadata | valid | modeled | semantically inert | modeled | safe | `strict_loading_test.exs`, writer corpus |
-| imports | valid | modeled | partial (namespace collisions) | modeled | restricted | explicit/file import tests; `:missing_import`, `:import_*` |
-| item definitions/components | valid | modeled | partial (result constraints) | modeled | restricted | type and writer tests |
+| imports | valid | modeled | scoped by namespace | modeled | restricted | explicit/file import tests; `:missing_import`, `:import_*` |
+| item definitions/components | valid | modeled | domain and collection checks | modeled | restricted | type and writer tests |
 | input data/variables | valid | modeled | supported | modeled | restricted | evaluator and writer tests |
 | decisions/requirements | valid | modeled | supported | modeled | restricted | evaluator, import, and writer tests |
-| literal FEEL expressions | valid | modeled | partial (runtime error handling) | modeled | safe | strict language tests and FEEL corpus |
-| decision tables | valid | modeled | partial (compound unary tests) | partial (single-output attributes) | restricted | hit-policy, authoring, writer tests |
+| literal FEEL expressions | valid | modeled | strict and lenient modes | modeled | safe | strict language tests and FEEL corpus |
+| decision tables | valid | modeled | compound unary tests | 1.6 output checks | restricted | hit-policy, authoring, writer tests |
 | contexts | valid | modeled | supported | modeled | restricted | boxed-expression and writer tests |
 | invocations | valid | modeled | supported | modeled | restricted | BKM and writer tests |
 | function definitions/BKMs | valid | modeled | supported | modeled | restricted | recursive BKM and writer tests |
@@ -27,6 +27,11 @@ it does not mean every legal combination is modeled.
 | unknown standard elements/attributes | potentially valid | not retained | unsupported | blocked | blocked | `:unsupported_xml_element` / fidelity loss |
 | non-FEEL expression languages | valid declaration | modeled declaration | unsupported | restricted | blocked | `:unsupported_expression_language` |
 | Java external functions | TCK extension | not modeled | unsupported | not applicable | blocked | selected `0076-feel-external-java` disposition |
+
+The separate `Boxic.DMN.Document` API creates and displays DMN 1.6 properties
+through an ordered XML tree. Its schema checks allow metadata and incomplete
+models outside this ledger. It omits comments and processing instructions
+and does not render diagrams. See `document_test.exs`.
 
 Writable rows are exercised by a native DMN 1.5 corpus that checks schema
 validity, deterministic second writes, normalized-model equivalence, and

@@ -22,6 +22,7 @@ erl_crash.dump
 # Generated DMN TCK compatibility reports. Published baselines should live in
 # a separate, explicitly tracked directory.
 /artifacts/*.csv
+/artifacts/native.tsv
 /artifacts/*.json
 
 # Compatibility keeps compact JSON regression baselines. Full per-case CSV

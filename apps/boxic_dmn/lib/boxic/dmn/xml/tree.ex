@@ -38,7 +38,7 @@ defmodule Boxic.DMN.XML.Tree do
   end
 
   defp event({:endElement, _, _, _}, _, {[top | rest], [], n, nil}) do
-    element = %{top | children: Enum.reverse(top.children)}
+    element = %{top | children: ordered_children(top.children)}
 
     case rest do
       [] -> {[], [], n, element}
@@ -55,6 +55,18 @@ defmodule Boxic.DMN.XML.Tree do
 
   defp event({:startDTD, _, _, _}, _, _), do: throw(:doctype_forbidden)
   defp event(_, _, state), do: state
+
+  # SAX may split text at entity, CDATA, comment or buffer boundaries.
+  # Join each run once so the public tree is independent of those boundaries.
+  defp ordered_children(reversed) do
+    reversed
+    |> Enum.reverse()
+    |> Enum.chunk_by(&match?({:text, _}, &1))
+    |> Enum.flat_map(fn
+      [{:text, _} | _] = run -> [{:text, Enum.map_join(run, &elem(&1, 1))}]
+      elements -> elements
+    end)
+  end
 
   defp qname([], name), do: to_string(name)
   defp qname(prefix, name), do: to_string(prefix) <> ":" <> to_string(name)

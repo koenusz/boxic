@@ -17,6 +17,14 @@ Older, unqualified, and unknown DMN documents may be inspected with
 `Boxic.DMN.inspect_xml/1`. They are not promised to validate, execute, or
 serialize. Boxic never upgrades or downgrades a document implicitly.
 
+## Source changes since 0.4.1
+
+The source now resolves imports by namespace, checks constraints, applies
+ordered no-hit defaults, validates single-output clauses and supports
+strict and lenient diagnostics. See the [construct ledger](CONSTRUCT_CAPABILITY_LEDGER.md).
+The separate Document API exposes XML properties for editing. It checks the
+schema and does not guarantee semantic validity or graphical presentation.
+
 ## Known limits in 0.4.1
 
 The pinned evaluator corpus uses 1.5 models. Native probes found collisions

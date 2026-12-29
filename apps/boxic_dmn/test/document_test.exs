@@ -42,6 +42,16 @@ defmodule Boxic.DMN.DocumentTest do
     assert {:error, _} = Document.read(~s|<decision xmlns="#{@ns}" name="D"/>|)
   end
 
+  test "comments and CDATA boundaries do not split logical text" do
+    xml =
+      ~s|<definitions xmlns="#{@ns}" name="D" namespace="urn:d"><description>a<!--skip-->b<![CDATA[<]]>c</description></definitions>|
+
+    assert {:ok, tree} = Document.read(xml)
+    assert [%{children: [{:text, "ab<c"}]}] = tree.children
+    assert {:ok, encoded} = Document.render(tree)
+    assert {:ok, ^tree} = Document.read(encoded)
+  end
+
   test "an empty string attribute is distinct from an empty element" do
     assert {:ok, %{"e" => %{"a" => "", "child" => nil}}} =
              XMLData.context(~s|<e a=""><child/></e>|)

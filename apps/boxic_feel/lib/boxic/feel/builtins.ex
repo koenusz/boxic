@@ -647,7 +647,7 @@ defmodule Boxic.FEEL.Builtins do
     "all" => ["list"],
     "any" => ["list"],
     "append" => ["list", "item"],
-    "insert_before" => ["list", "position", "new_item"],
+    "insert_before" => [["list", "position", "newItem"], ["list", "position", "new_item"]],
     "remove" => ["list", "position"],
     "reverse" => ["list"],
     "index_of" => ["list", "match"],

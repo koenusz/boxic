@@ -7,6 +7,17 @@ The project follows Semantic Versioning. While the package is below version
 
 ## Unreleased
 
+- **Breaking**. Semantic errors now report diagnostics and generally return
+  null. Use `error_mode: :strict` to stop on the first semantic error or
+  `:lenient` to continue. Supply `:on_diagnostic` to receive events instead
+  of logging them. Unknown evaluation options are rejected.
+- Scope imports and memoization by namespace, reject unresolved foreign
+  references, and distinguish import cycles from decision cycles.
+- Enforce result constraints. Evaluate nested boxed expressions and limit
+  FIRST output evaluation to the selected rule.
+- Reject prohibited single-output attributes when exporting DMN 1.6.
+- Add a schema-checked DMN 1.6 property tree and XML instance data mapping.
+
 - Return the declared default or null when no rules match a RULE ORDER
   or OUTPUT ORDER decision table.
 

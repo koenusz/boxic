@@ -33,6 +33,29 @@ context = %{
 All public entry points return `{:ok, value}` or
 `{:error, %Boxic.FEEL.Error{}}`.
 
+## Unreleased evaluation changes
+
+When a variable name could be an expression, `parse(source, context)`
+uses the longest name in scope. For example, with `"a-b"` in scope,
+`a - b` reads that variable. Write `(a)-(b)` to request subtraction.
+Reuse the resulting AST only with compatible names.
+
+Semantic errors now produce a diagnostic and null in FEEL. Lenient mode
+continues evaluation. Strict mode stops at the first semantic error.
+Syntax and host integration errors retain error tuples. B-FEEL recovery
+can emit a warning and continue in either mode.
+
+```elixir
+Boxic.FEEL.evaluate("[1 / 0, 3]", %{},
+  error_mode: :strict,
+  on_diagnostic: fn event -> IO.inspect(event) end
+)
+# Returns {:ok, nil} after reporting division by zero.
+```
+
+Without a callback, events go to Logger. The source also corrects the
+named list calls described for the previous release below.
+
 ## Compatibility
 
 Against the vendored official DMN Technology Compatibility Kit revision
