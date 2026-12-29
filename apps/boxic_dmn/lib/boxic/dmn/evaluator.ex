@@ -181,7 +181,13 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_expression(
+  defp evaluate_expression(expression, context, model) do
+    Boxic.FEEL.Semantics.with_profile(model.source_profile, fn ->
+      eval_box(expression, context, model)
+    end)
+  end
+
+  defp eval_box(
          %LiteralExpression{text: text, type_ref: type_ref, expression_language: language},
          context,
          model
@@ -195,16 +201,16 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_expression(%DecisionTable{} = table, context, model),
+  defp eval_box(%DecisionTable{} = table, context, model),
     do: DecisionTableEvaluator.evaluate(table, context, &coerce_result(&1, &2, model))
 
-  defp evaluate_expression(%ContextExpression{} = expression, context, model),
+  defp eval_box(%ContextExpression{} = expression, context, model),
     do: evaluate_context(expression, context, model)
 
-  defp evaluate_expression(%Invocation{} = invocation, context, model),
+  defp eval_box(%Invocation{} = invocation, context, model),
     do: evaluate_invocation(invocation, context, model)
 
-  defp evaluate_expression(%FunctionDefinition{} = function, context, model) do
+  defp eval_box(%FunctionDefinition{} = function, context, model) do
     callable =
       {:external_function,
        fn args ->
@@ -223,7 +229,7 @@ defmodule Boxic.DMN.Evaluator do
     {:ok, callable}
   end
 
-  defp evaluate_expression(%Relation{} = relation, context, model) do
+  defp eval_box(%Relation{} = relation, context, model) do
     names = Enum.map(relation.columns, & &1.name)
 
     relation.rows
@@ -240,7 +246,7 @@ defmodule Boxic.DMN.Evaluator do
     end)
   end
 
-  defp evaluate_expression(%ListExpression{items: items}, context, model) do
+  defp eval_box(%ListExpression{items: items}, context, model) do
     Enum.reduce_while(items, {:ok, []}, fn item, {:ok, values} ->
       case evaluate_expression(item, context, model) do
         {:ok, value} -> {:cont, {:ok, values ++ [value]}}
@@ -249,7 +255,7 @@ defmodule Boxic.DMN.Evaluator do
     end)
   end
 
-  defp evaluate_expression(%ConditionalExpression{} = expression, context, model) do
+  defp eval_box(%ConditionalExpression{} = expression, context, model) do
     with {:ok, condition} <- evaluate_expression(expression.condition, context, model) do
       case condition do
         true ->
@@ -268,7 +274,7 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_expression(%FilterExpression{} = expression, context, model) do
+  defp eval_box(%FilterExpression{} = expression, context, model) do
     with {:ok, source} <- evaluate_collection(expression.source, context, model) do
       Enum.reduce_while(source, {:ok, []}, fn item, {:ok, result} ->
         case evaluate_expression(expression.match, bind_boxed_item(context, item), model) do
@@ -281,7 +287,7 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_expression(%IteratorExpression{kind: :for} = expression, context, model) do
+  defp eval_box(%IteratorExpression{kind: :for} = expression, context, model) do
     with {:ok, source} <- evaluate_collection(expression.source, context, model) do
       Enum.reduce_while(source, {:ok, []}, fn item, {:ok, result} ->
         case evaluate_expression(
@@ -296,15 +302,15 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_expression(%IteratorExpression{} = expression, context, model) do
+  defp eval_box(%IteratorExpression{} = expression, context, model) do
     with {:ok, source} <- evaluate_collection(expression.source, context, model) do
       evaluate_boxed_quantifier(expression.kind, source, expression, context, model)
     end
   end
 
-  defp evaluate_expression(nil, _context, _model), do: {:error, :missing_expression}
+  defp eval_box(nil, _context, _model), do: {:error, :missing_expression}
 
-  defp evaluate_expression({:unsupported, kind}, _context, _model),
+  defp eval_box({:unsupported, kind}, _context, _model),
     do: {:error, {:unsupported_expression, kind}}
 
   # The `in` expression of a boxed filter or iterator must resolve to a collection. Since

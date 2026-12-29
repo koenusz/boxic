@@ -49,13 +49,17 @@ defmodule Boxic.FEEL.EqualityTest do
       assert eval(~S|{f: function(x) x, r: list contains([f], f)}.r|) == "true"
     end
 
-    # The built-ins use the same equality as `=`, which compares times by their zone and
-    # ignores fractional seconds (TCK case 0068).
-    test "times are equal the way `=` says they are" do
-      assert eval(~S|time("10:00:00Z") = time("12:00:00+02:00")|) == "false"
-      assert eval(~S|list contains([time("10:00:00Z")], time("12:00:00+02:00"))|) == "false"
-      assert eval(~S|time("10:30:00.0001") = time("10:30:00.0002")|) == "true"
-      assert eval(~S|list contains([time("10:30:00.0001")], time("10:30:00.0002"))|) == "true"
+    test "time equality compares UTC forms and preserves fractional seconds" do
+      assert eval(~S|time("10:00:00Z") = time("12:00:00+02:00")|) == "true"
+      assert eval(~S|list contains([time("10:00:00Z")], time("12:00:00+02:00"))|) == "true"
+      assert eval(~S|time("10:30:00.0001") = time("10:30:00.0002")|) == "false"
+      assert eval(~S|list contains([time("10:30:00.0001")], time("10:30:00.0002"))|) == "false"
+
+      assert eval(
+               ~S|date and time("2020-01-01T10:00:00.1") = date and time("2020-01-01T10:00:00.2")|
+             ) == "false"
+
+      assert eval(~S|is(time("10:00:00Z"),time("12:00:00+02:00"))|) == "false"
     end
   end
 

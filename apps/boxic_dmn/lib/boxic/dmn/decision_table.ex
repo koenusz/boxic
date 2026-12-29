@@ -206,7 +206,8 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   # §10.3.2.10 gives the dash in a table its own semantics.
-  defp matches_entry("-", value, nil, _), do: {:ok, not is_nil(value)}
+  defp matches_entry("-", value, nil, _),
+    do: {:ok, Semantics.legacy_profile?() or not is_nil(value)}
 
   defp matches_entry("-", value, domain, context),
     do: evaluate_unary_tests(domain, value, context)

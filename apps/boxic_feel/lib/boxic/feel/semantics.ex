@@ -17,10 +17,9 @@ defmodule Boxic.FEEL.Semantics do
   a context of dates, durations, or ranges is compared deeply. Two functions are equal when
   they are the same function.
 
-  Times and date-times keep the equality that the TCK expects: a time is equal to another time
-  of the same zone that has the same hour, minute, and whole second (case 0068 ignores
-  fractional seconds), and date-times in different zones are equal when they are the same
-  instant.
+  Temporal equality uses the same precision and offset normalization as
+  temporal ordering. A floating time has no UTC form. The 1.5 compatibility
+  profile retains the earlier whole-second comparison for times.
   """
   @spec equal(term(), term()) :: boolean() | nil
   def equal(nil, nil), do: true
@@ -43,22 +42,25 @@ defmodule Boxic.FEEL.Semantics do
   def equal(%DateTime{} = left, %DateTime{} = right),
     do: DateTime.compare(left, right) == :eq
 
-  def equal(%FeelTime{} = left, %FeelTime{} = right),
-    do:
+  def equal(%FeelTime{} = left, %FeelTime{} = right) do
+    if legacy_profile?() do
       left.zone == right.zone and left.hour == right.hour and left.minute == right.minute and
         Decimal.equal?(
           Decimal.round(left.second, 0, :down),
           Decimal.round(right.second, 0, :down)
         )
+    else
+      FeelTime.compare(left, right) == :eq
+    end
+  end
 
-  def equal(%FeelDateTime{} = left, %FeelDateTime{} = right),
-    do:
-      if(left.time.zone == right.time.zone,
-        do:
-          Date.compare(left.date, right.date) == :eq and
-            equal(left.time, right.time) == true,
-        else: FeelDateTime.compare(left, right) == :eq
-      )
+  def equal(%FeelDateTime{} = left, %FeelDateTime{} = right) do
+    if legacy_profile?() and left.time.zone == right.time.zone do
+      Date.compare(left.date, right.date) == :eq and equal(left.time, right.time)
+    else
+      FeelDateTime.compare(left, right) == :eq
+    end
+  end
 
   def equal(%Duration{} = left, %Duration{} = right),
     do:
@@ -211,6 +213,22 @@ defmodule Boxic.FEEL.Semantics do
   defp to_decimal(value), do: Decimal.new(value)
 
   # The items of a list or the entries of a context are equal when all of them are.
+  @doc false
+  def legacy_profile?, do: Process.get(__MODULE__) == :dmn_1_5
+
+  # Equality is also called deep inside list and range built-ins. Scope the
+  # source version to this evaluation, including nested imports and callbacks.
+  @doc false
+  def with_profile(profile, fun) do
+    previous = Process.put(__MODULE__, profile)
+
+    try do
+      fun.()
+    after
+      if previous, do: Process.put(__MODULE__, previous), else: Process.delete(__MODULE__)
+    end
+  end
+
   defp equality_all(results) do
     cond do
       Enum.any?(results, &(&1 == false)) -> false

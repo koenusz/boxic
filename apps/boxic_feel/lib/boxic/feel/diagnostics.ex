@@ -37,7 +37,7 @@ defmodule Boxic.FEEL.Diagnostics do
   def expression(context, opts, fun) do
     if opts == [] and Map.get(context, __MODULE__) == :model and Process.get(__MODULE__),
       do: fun.(),
-      else: run(opts, fun)
+      else: Boxic.FEEL.Semantics.with_profile(nil, fn -> run(opts, fun) end)
   end
 
   defp scoped(mode, sink, fun) do

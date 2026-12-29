@@ -79,6 +79,16 @@ defmodule Boxic.DMN16Test do
     end
   end
 
+  test "legacy time equality stays inside the 1.5 model" do
+    source = ~S|time("10:30:00.0001") = time("10:30:00.0002")|
+    xml = document(literal_decision(source), "")
+    assert {:ok, legacy} = Boxic.DMN.load_xml(String.replace(xml, "20240513", "20230324"))
+    assert {:ok, current} = Boxic.DMN.load_xml(xml)
+    assert {:ok, true} = Boxic.DMN.evaluate(legacy, "Result")
+    assert {:ok, false} = Boxic.FEEL.evaluate(source)
+    assert {:ok, false} = Boxic.DMN.evaluate(current, "Result")
+  end
+
   defp load!(body, definitions_attributes \\ "") do
     assert {:ok, model} = Boxic.DMN.load_xml(document(body, definitions_attributes))
     model
