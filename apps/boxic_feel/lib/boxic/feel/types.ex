@@ -191,7 +191,9 @@ defmodule Boxic.FEEL.Types do
     do: Enum.all?(value, &accepts?(&1, type, context))
 
   defp accepts?(%Range{} = r, {:range, type}, context),
-    do: accepts?(r.start, type, context) and accepts?(r.end, type, context)
+    do:
+      (r.start == :unbounded or accepts?(r.start, type, context)) and
+        (r.end == :unbounded or accepts?(r.end, type, context))
 
   defp accepts?(value, {:context, fields}, context) when is_non_struct_map(value),
     do:
@@ -364,6 +366,13 @@ defmodule Boxic.FEEL.Types do
 
   defp callable(expr, bindings), do: infer(expr, bindings)
 
+  defp builtin_result("range", [{:literal, text}], _, _) when is_binary(text) do
+    case Range.parse_literal(text) do
+      {:ok, range} -> value_type(range)
+      :error -> :unknown
+    end
+  end
+
   defp builtin_result("duration", [{:literal, text}], _, _) when is_binary(text) do
     case Duration.parse_iso8601(text) do
       {:ok, value} -> primitive(value)
@@ -392,7 +401,11 @@ defmodule Boxic.FEEL.Types do
     do: infer({:function, fun.params, fun.body}, %{closure: fun.closure})
 
   defp value_type(%Range{} = r),
-    do: {:range, BuiltinTypes.common([primitive(r.start), primitive(r.end)])}
+    do:
+      {:range,
+       BuiltinTypes.common(
+         for bound <- [r.start, r.end], bound != :unbounded, do: primitive(bound)
+       )}
 
   defp value_type(value) when is_non_struct_map(value),
     do: {:context, Map.new(value, fn {key, v} -> {key, value_type(v)} end)}

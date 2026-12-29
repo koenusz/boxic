@@ -69,6 +69,8 @@ defmodule Boxic.FEEL.Semantics do
         else: nil
       )
 
+  def equal(:unbounded, :unbounded), do: true
+
   def equal(%Range{} = left, %Range{} = right) do
     left.start_inclusive == right.start_inclusive and
       left.end_inclusive == right.end_inclusive and

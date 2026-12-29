@@ -417,6 +417,8 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp property_value(%Duration{}, key) when key in ~w(days hours minutes seconds), do: nil
 
+  defp property_value(%Range{start: :unbounded}, "start"), do: nil
+  defp property_value(%Range{end: :unbounded}, "end"), do: nil
   defp property_value(%Range{} = value, "start"), do: value.start
   defp property_value(%Range{} = value, "end"), do: value.end
   defp property_value(%Range{} = value, "start included"), do: value.start_inclusive
@@ -757,32 +759,15 @@ defmodule Boxic.FEEL.Evaluator do
   defp apply_range_function([{:named_arg, "from", value}], context),
     do: apply_range_function([value], context)
 
-  defp apply_range_function([source], context) when is_binary(source) do
-    with {:ok, ast} <- Boxic.FEEL.parse(String.trim(source)),
-         true <- valid_range_ast?(ast),
-         {:ok, %Range{} = range} <- Boxic.FEEL.evaluate_ast(ast, context),
-         {:ok, true} <- eval_binary(:lte, range.start, range.end) do
-      {:ok, range}
-    else
-      _ -> {:error, error(:evaluation_error, "invalid range string")}
+  defp apply_range_function([source], _context) when is_binary(source) do
+    case Range.parse_literal(source) do
+      {:ok, range} -> {:ok, range}
+      :error -> {:error, error(:evaluation_error, "invalid range string")}
     end
   end
 
   defp apply_range_function(_args, _context),
     do: {:error, error(:type_error, "range expects one string argument")}
-
-  defp valid_range_ast?({:range, _start_inclusive, _end_inclusive, start_ast, end_ast}),
-    do: valid_range_endpoint_ast?(start_ast) and valid_range_endpoint_ast?(end_ast)
-
-  defp valid_range_ast?(_ast), do: false
-
-  defp valid_range_endpoint_ast?({:literal, value}), do: not is_nil(value)
-
-  defp valid_range_endpoint_ast?({:call, {:identifier, name}, [{:literal, value}]})
-       when name in ["date", "date_time", "time", "duration"],
-       do: is_binary(value)
-
-  defp valid_range_endpoint_ast?(_ast), do: false
 
   defp sort_with_comparator(values, comparator) do
     values
@@ -1221,6 +1206,8 @@ defmodule Boxic.FEEL.Evaluator do
   defp unary_operator(:gt), do: ">"
   defp unary_operator(:gte), do: ">="
 
+  defp range_lower_ok?(%Range{start: :unbounded}, _), do: true
+
   defp range_lower_ok?(%Range{start: start, start_inclusive: inclusive}, value) do
     case Semantics.compare(value, start) do
       :gt -> true
@@ -1229,6 +1216,8 @@ defmodule Boxic.FEEL.Evaluator do
       _ -> false
     end
   end
+
+  defp range_upper_ok?(%Range{end: :unbounded}, _), do: true
 
   defp range_upper_ok?(%Range{end: finish, end_inclusive: inclusive}, value) do
     case Semantics.compare(value, finish) do

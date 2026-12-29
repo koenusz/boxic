@@ -285,7 +285,7 @@ defmodule Boxic.FEEL.Builtins do
         {:ok, nil}
 
       {relation, [left, right]} when relation in @range_relations ->
-        interval_relation(relation, left, right)
+        interval_relation(relation, bounded(left), bounded(right))
 
       {"count", [list]} when is_list(list) ->
         {:ok, Decimal.new(length(list))}
@@ -499,6 +499,9 @@ defmodule Boxic.FEEL.Builtins do
 
       {"string", [%Duration{} = value]} ->
         {:ok, Duration.to_string(value)}
+
+      {"string", [%Boxic.FEEL.Range{} = value]} ->
+        {:ok, stringify_value(value)}
 
       {"string", [value]} when is_list(value) ->
         {:ok, stringify_value(value)}
@@ -1261,6 +1264,12 @@ defmodule Boxic.FEEL.Builtins do
     end
   end
 
+  # Missing bounds participate in interval relations only. They are never
+  # ordinary comparable FEEL values or aliases for explicit null endpoints.
+  defp bounded(%Boxic.FEEL.Range{start: :unbounded} = r), do: %{r | start: :negative_infinity}
+  defp bounded(%Boxic.FEEL.Range{end: :unbounded} = r), do: %{r | end: :positive_infinity}
+  defp bounded(value), do: value
+
   defp interval_relation("before", left, right), do: {:ok, before?(left, right)}
   defp interval_relation("after", left, right), do: {:ok, after?(left, right)}
 
@@ -1640,6 +1649,10 @@ defmodule Boxic.FEEL.Builtins do
   defp eq(left, right), do: ordered?(left, right, :eq)
   defp gt(left, right), do: ordered?(left, right, :gt)
 
+  defp ordered?(a, a, op) when a in [:negative_infinity, :positive_infinity], do: op == :eq
+  defp ordered?(a, b, op) when a == :negative_infinity or b == :positive_infinity, do: op == :lt
+  defp ordered?(a, b, op) when a == :positive_infinity or b == :negative_infinity, do: op == :gt
+
   defp ordered?(left, right, expected) do
     case Semantics.compare(left, right) do
       :not_comparable -> nil
@@ -1672,6 +1685,7 @@ defmodule Boxic.FEEL.Builtins do
   defp stringify_value(value) when is_binary(value), do: "\"#{escape_string(value)}\""
   defp stringify_value(%Decimal{} = value), do: Decimal.to_string(value, :normal)
   defp stringify_value(value) when is_boolean(value), do: Atom.to_string(value)
+  defp stringify_value(:unbounded), do: ""
   defp stringify_value(nil), do: "null"
   defp stringify_value(%Date{} = value), do: ~s|@"#{Date.to_iso8601(value)}"|
   defp stringify_value(%FeelTime{} = value), do: ~s|@"#{FeelTime.to_string(value)}"|
