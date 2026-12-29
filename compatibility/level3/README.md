@@ -139,7 +139,9 @@ can challenge these findings independently.
 
 ## Reproduce from the umbrella root
 
-Use the repository toolchain with `xmllint` and Python 3.9 or later.
+Use the repository toolchain and Python 3.9 or later. Reproducing the
+historical assessment at `98a5a7d` needs `xmllint`. Current source uses
+it only for the separate `mix run scripts/check_dmn_schema.exs` comparison.
 
 ```bash
 export MIX_ENV=test

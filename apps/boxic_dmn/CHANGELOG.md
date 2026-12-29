@@ -5,6 +5,13 @@ All notable changes to `boxic_dmn` will be documented in this file.
 The project follows Semantic Versioning. While the package is below version
 1.0.0, breaking changes increment the minor version.
 
+## Unreleased
+
+- Validate DMN 1.5 and 1.6 on the BEAM without a system XML executable
+  or temporary model files. Schema diagnostics now expose `details.reason`
+  in place of subprocess output. Place item definitions before decisions
+  as required by the schema, even on systems whose libxml2 accepted either order.
+
 ## 0.5.0 - 2026-12-29
 
 - Resolve qualified types and named bindings across imports by FEEL token

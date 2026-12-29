@@ -5,10 +5,6 @@ defmodule Boxic.DMN.XMLWriterSchemaTest do
 
   @tag :schema
   test "generated decision-table XML validates against the packaged DMN 1.5 schema" do
-    unless System.find_executable("xmllint") do
-      flunk("xmllint is required for the focused schema compatibility test")
-    end
-
     assert {:ok, model} =
              Boxic.DMN.load_xml("""
              <definitions xmlns="#{@model_namespace}" id="defs" name="Schema" namespace="urn:schema">
@@ -73,20 +69,6 @@ defmodule Boxic.DMN.XMLWriterSchemaTest do
   end
 
   defp assert_schema_valid(xml) do
-    path =
-      Path.join(
-        System.tmp_dir!(),
-        "boxic-writer-schema-#{System.unique_integer([:positive])}.dmn"
-      )
-
-    on_exit(fn -> File.rm(path) end)
-    File.write!(path, xml)
-
-    schema = Path.expand("../priv/schema/dmn-1.5/DMN15.xsd", __DIR__)
-
-    {output, status} =
-      System.cmd("xmllint", ["--noout", "--schema", schema, path], stderr_to_stdout: true)
-
-    assert status == 0, output
+    assert :ok = Boxic.DMN.validate_xml_schema(xml)
   end
 end

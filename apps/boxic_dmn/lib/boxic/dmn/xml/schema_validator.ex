@@ -6,7 +6,6 @@ defmodule Boxic.DMN.XML.SchemaValidator do
   @max_xml_bytes 5_000_000
   @max_xml_depth 256
   @max_xml_nodes 100_000
-  @max_diagnostic_bytes 4_000
   # xmerl interns XML names as atoms. Keep this list and the extension-name
   # lists below finite so inspection cannot turn attacker-controlled names into
   # an unbounded atom set. The additional prefixes/names are the bounded
@@ -156,95 +155,42 @@ defmodule Boxic.DMN.XML.SchemaValidator do
   end
 
   def validate(xml, profile) do
-    with :ok <- validate_safety(xml),
-         {:ok, executable} <- validator_executable(),
-         :ok <- validate_with_xmllint(executable, xml, profile) do
-      :ok
-    else
-      {:error, diagnostics} ->
-        {:error,
-         Enum.map(
-           diagnostics,
-           &%{
-             &1
-             | specification: Boxic.DMN.Compatibility.specification(profile),
-               source_profile: profile
-           }
-         )}
+    case Boxic.DMN.XML.Tree.parse(xml) do
+      {:ok, tree} -> validate_tree(tree, profile)
+      {:error, errors} when is_list(errors) -> profile_errors(errors, profile)
+      _ -> profile_errors([diagnostic(:invalid_xml, "DMN XML is not well formed.", nil)], profile)
     end
   end
 
-  @spec schema_path() :: Path.t()
-  def schema_path do
-    Application.app_dir(:boxic_dmn, "priv/schema/dmn-1.5/DMN15.xsd")
-  end
+  def validate_tree(tree, profile) do
+    case Boxic.DMN.XML.Schema.Validator.validate(tree, profile) do
+      :ok ->
+        :ok
 
-  defp validator_executable do
-    case System.find_executable("xmllint") do
-      nil ->
-        {:error,
-         [
-           diagnostic(
-             :schema_validator_unavailable,
-             "The DMN XML Schema validator is unavailable.",
-             %{required_executable: "xmllint"}
-           )
-         ]}
-
-      executable ->
-        {:ok, executable}
+      {:error, reason} ->
+        profile_errors(
+          [
+            diagnostic(
+              :xml_schema_invalid,
+              "DMN XML does not conform to the normative DMN schema.",
+              %{reason: reason}
+            )
+          ],
+          profile
+        )
     end
   end
 
-  defp validate_with_xmllint(executable, xml, profile) do
-    schema =
-      if profile == :dmn_1_6,
-        do: Application.app_dir(:boxic_dmn, "priv/schema/dmn-1.6/DMN16.xsd"),
-        else: schema_path()
-
-    path =
-      Path.join(
-        System.tmp_dir!(),
-        "boxic-dmn-schema-#{System.pid()}-#{System.unique_integer([:positive, :monotonic])}.xml"
-      )
-
-    try do
-      {:ok, :ok} =
-        File.open(path, [:write, :exclusive], fn io ->
-          IO.binwrite(io, xml)
-        end)
-
-      case System.cmd(
-             executable,
-             ["--nonet", "--noout", "--schema", schema, path],
-             stderr_to_stdout: true
-           ) do
-        {_output, 0} ->
-          :ok
-
-        {output, _status} ->
-          {:error,
-           [
-             diagnostic(
-               :xml_schema_invalid,
-               "DMN XML does not conform to the normative DMN schema.",
-               %{validator_output: truncate(output)}
-             )
-           ]}
-      end
-    after
-      File.rm(path)
-    end
-  rescue
-    exception ->
-      {:error,
-       [
-         diagnostic(
-           :schema_validation_failed,
-           "DMN XML schema validation could not be completed.",
-           %{exception: exception.__struct__}
-         )
-       ]}
+  defp profile_errors(errors, profile) do
+    {:error,
+     Enum.map(
+       errors,
+       &%{
+         &1
+         | specification: Boxic.DMN.Compatibility.specification(profile),
+           source_profile: profile
+       }
+     )}
   end
 
   defp diagnostic(code, message, details) do
@@ -259,12 +205,6 @@ defmodule Boxic.DMN.XML.SchemaValidator do
     }
   end
 
-  defp truncate(output) do
-    if byte_size(output) <= @max_diagnostic_bytes,
-      do: output,
-      else: binary_part(output, 0, @max_diagnostic_bytes)
-  end
-
   defp document_size(node, depth)
        when is_tuple(node) and tuple_size(node) > 8 and elem(node, 0) == :xmlElement do
     elem(node, 8)
@@ -277,30 +217,18 @@ defmodule Boxic.DMN.XML.SchemaValidator do
   defp document_size(node, depth) when is_tuple(node), do: {1, depth}
   defp document_size(_node, depth), do: {0, depth}
 
-  defp normative_names do
-    schema_directory = Path.dirname(Path.dirname(schema_path()))
+  # Plain maps remain portable across OTP releases when embedded in BEAM files.
+  @paths Path.wildcard(Path.expand("../../../../priv/schema/*/*.xsd", __DIR__))
+  for path <- @paths, do: @external_resource(path)
+  @vocabulary Boxic.DMN.XML.Schema.Compiler.vocabulary(@paths)
+  @elements Map.merge(@vocabulary["element"], Map.from_keys(@extension_element_names, true))
+  @attributes Map.merge(
+                @vocabulary["attribute"],
+                Map.from_keys(@standard_attribute_names ++ @extension_attribute_names, true)
+              )
+  defp normative_names, do: {@elements, @attributes}
 
-    schema_directory
-    |> Path.join("*/*.xsd")
-    |> Path.wildcard()
-    |> Enum.reduce({MapSet.new(), MapSet.new()}, fn path, {elements, attributes} ->
-      contents = File.read!(path)
-
-      elements =
-        Regex.scan(~r/<xsd:element\b[^>]*\bname="([^"]+)"/, contents, capture: :all_but_first)
-        |> Enum.reduce(elements, fn [name], names -> MapSet.put(names, name) end)
-
-      attributes =
-        Regex.scan(~r/<xsd:attribute\b[^>]*\bname="([^"]+)"/, contents, capture: :all_but_first)
-        |> Enum.reduce(attributes, fn [name], names -> MapSet.put(names, name) end)
-        |> MapSet.union(MapSet.new(@standard_attribute_names))
-
-      {
-        MapSet.union(elements, MapSet.new(@extension_element_names)),
-        MapSet.union(attributes, MapSet.new(@extension_attribute_names))
-      }
-    end)
-  end
+  def schema_path, do: Application.app_dir(:boxic_dmn, "priv/schema/dmn-1.5/DMN15.xsd")
 
   defp safe_prefix([]), do: :ok
 
@@ -315,7 +243,7 @@ defmodule Boxic.DMN.XML.SchemaValidator do
   defp safe_name(name, allowed_names, kind) do
     name = to_string(name)
 
-    if MapSet.member?(allowed_names, name),
+    if Map.has_key?(allowed_names, name),
       do: :ok,
       else: {:error, %{kind: kind, name: name}}
   end

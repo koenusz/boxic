@@ -18,8 +18,8 @@ umbrella project containing:
 
 ## Quick start
 
-Install `xmllint` (Debian and Ubuntu package `libxml2-utils`) for strict
-DMN loading and the compatibility tests. FEEL runs independently.
+The current source validates DMN 1.5 and 1.6 XML on the BEAM. Released
+`boxic_dmn` 0.5.0 still needs `xmllint` for strict loading. FEEL runs independently.
 
 ```bash
 mix deps.get

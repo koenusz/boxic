@@ -149,6 +149,9 @@ defmodule Boxic.SmokeTestHexPackages do
     end
 
     File.write!(Path.join(project, "smoke.exs"), """
+    # Exercise runtime loading and export in isolation from system XML tooling.
+    System.put_env("PATH", "")
+    nil = System.find_executable("xmllint")
     xml = \"""
     <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/"
       id="example" name="Example" namespace="https://example.com/boxic">
@@ -170,6 +173,19 @@ defmodule Boxic.SmokeTestHexPackages do
     {:ok, upgraded} = Boxic.DMN.encode_xml(model, target_version: "1.6")
     {:ok, %{source_profile: :dmn_1_6} = newer} = Boxic.DMN.load_xml(upgraded)
     {:ok, ^upgraded} = Boxic.DMN.encode_xml(newer)
+    {:ok, document} = Boxic.DMN.Document.read(upgraded)
+    {:ok, _} = Boxic.DMN.Document.render(document)
+    invalid = String.replace(xml, ~s(name="Example"), "")
+    {:error, [%{code: :xml_schema_invalid}]} = Boxic.DMN.load_xml(invalid)
+
+    importer = \"""
+    <definitions xmlns="https://www.omg.org/spec/DMN/20230324/MODEL/"
+      name="Client" namespace="urn:client">
+      <import name="Shared" namespace="https://example.com/boxic"
+        importType="https://www.omg.org/spec/DMN/20230324/MODEL/"/>
+    </definitions>
+    \"""
+    {:ok, _} = Boxic.DMN.load_xml(importer, imports: %{"https://example.com/boxic" => xml})
     {:ok, page} = Boxic.DMN.View.html(upgraded)
     true = String.contains?(page, "Greeting")
     false = String.contains?(page, "<details")

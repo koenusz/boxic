@@ -6,9 +6,10 @@ evaluation and does not require a JVM.
 
 ## Installation
 
-Install `xmllint` (provided by `libxml2-utils` on Debian and Ubuntu) on the
-runtime host. Strict XML loading validates the 20230324 and 20240513 model
-namespaces against the packaged DMN 1.5 and 1.6 schemas respectively.
+The current source uses OTP's `xmerl` SAX parser and compiles validation
+rules from the packaged DMN 1.5 and 1.6 schemas. No external XML command
+is needed at runtime. If you install 0.5.0 from Hex, that release still
+requires `xmllint` (`libxml2-utils` on Debian and Ubuntu) for strict loading.
 The XML writer supports both versions. DMN 1.6 models can use B-FEEL and direct
 business knowledge model evaluation through `Boxic.DMN.evaluate_bkm/3`.
 

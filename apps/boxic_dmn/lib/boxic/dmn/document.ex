@@ -21,7 +21,7 @@ defmodule Boxic.DMN.Document do
   def read(xml) do
     with {:ok, root} <- Tree.parse(xml),
          :ok <- definitions_root(root),
-         :ok <- SchemaValidator.validate(xml, :dmn_1_6),
+         :ok <- SchemaValidator.validate_tree(root, :dmn_1_6),
          do: {:ok, root}
   end
 

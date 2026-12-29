@@ -95,10 +95,6 @@ jobs:
           elixir-version: "1.20.0"
           otp-version: ${{ matrix.otp }}
 
-      - name: Install XML tooling
-        if: matrix.app != 'boxic_feel'
-        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
-
       - name: Install dependencies
         run: mix deps.get
 
@@ -126,10 +122,6 @@ jobs:
         with:
           elixir-version: "1.20.0"
           otp-version: "29.0.1"
-
-      - name: Install XML tooling
-        if: matrix.app != 'boxic_feel'
-        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
 
       - name: Install dependencies
         run: mix deps.get
@@ -170,9 +162,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-      - name: Install XML tooling
-        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
-
       - name: Setup latest supported Elixir and OTP
         uses: erlef/setup-beam@v1
         with:
@@ -209,9 +198,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-      - name: Install XML tooling
-        run: sudo apt-get update && sudo apt-get install -y libxml2-utils
-
       - name: Setup latest supported Elixir and OTP
         uses: erlef/setup-beam@v1
         with:
@@ -226,6 +212,12 @@ jobs:
 
       - name: Enforce compatibility regression gate
         run: mix run scripts/check_tck_regression.exs ${{ matrix.baseline }} artifacts/${{ matrix.suite }}-implemented
+
+      - name: Compare native DMN validation with the development oracle
+        if: matrix.suite == 'dmn'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libxml2-utils
+          mix run scripts/check_dmn_schema.exs
 
       - name: Check pinned outcomes and native DMN 1.6 observations
         if: matrix.suite == 'dmn'

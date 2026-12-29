@@ -83,14 +83,21 @@ preflight admits only normative schema names plus the finite extension
 vocabulary exercised by the pinned TCK, preventing untrusted XML names from
 growing the BEAM atom table. Other extension names receive
 `:unsupported_xml_name`. Recognized extensions are still fidelity-loss content
-and therefore block serialization. Schema diagnostics are truncated.
+and therefore block serialization.
 
-The packaged OTP `xmerl_xsd` implementation cannot compile the normative DMN
-1.5 schema's derivation graph. Boxic therefore invokes `xmllint --nonet` as a
-narrow, argument-safe schema adapter and returns
-`:schema_validator_unavailable` when it is not installed. The complete schema
-family is included in the Hex archive; no schema or instance data is fetched
-at runtime.
+The current source compiles DMN schema rules at build time from both bundled
+XSD families. The BEAM validator enforces content order, cardinality, type
+extensions, substitution groups, local declarations, namespace constraints,
+ID uniqueness and scalar restrictions. It reports a bounded reason in
+`:xml_schema_invalid` diagnostics. It does not retrieve schemas supplied by
+a document or compile arbitrary XSDs. Lax extension wildcards validate
+known declarations and allow unknown foreign content.
+
+The 0.5.0 release uses `xmllint`. For development, run
+`mix run scripts/check_dmn_schema.exs` from the umbrella root to compare
+both profiles with `xmllint --nonet`. libxml2 2.9.14 accepts an item definition
+after a decision. Boxic follows the `tDefinitions` sequence and rejects
+that order in both versions, as does the JDK XSD validator.
 
 ## Imports
 
