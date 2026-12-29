@@ -11,7 +11,7 @@ Add `boxic_feel` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_feel, "~> 0.5.0"}
+    {:boxic_feel, "~> 0.5.1"}
   ]
 end
 ```
@@ -30,8 +30,84 @@ context = %{
 `Boxic.FEEL.parse/1` returns the public AST without evaluating it.
 `Boxic.FEEL.evaluate_ast/2` evaluates a previously parsed AST, and
 `Boxic.FEEL.evaluate_unary_test/3` evaluates a DMN unary test against a value.
-All public entry points return `{:ok, value}` or
+These parsing and evaluation functions return `{:ok, value}` or
 `{:error, %Boxic.FEEL.Error{}}`.
+
+Use `Boxic.FEEL.parse_unary_tests(source, context)` to validate an entire
+decision-table input cell without calling functions. The optional context
+supplies in-scope names. Successful results contain `:wildcard` for `-`,
+`{:positive, tests}` for a list of alternatives, or `{:negative, tests}`
+for `not(...)`. Each test is an AST. Commas inside strings and function
+calls stay inside the test.
+
+## Editor APIs
+
+Use `Boxic.FEEL.analyze/3` when bindings are type declarations. For example,
+the following expression projects a numeric field across a list.
+
+```elixir
+{:ok, analysis} =
+  Boxic.FEEL.analyze("sum(orders.total)", %{"orders" => "list<context<total: number>>"},
+    dialect: :b_feel
+  )
+
+%{type: "number", diagnostics: [], references: refs} = analysis
+[["orders", "total"]] = refs.inputs
+[["sum"]] = refs.functions
+```
+
+Type declarations use FEEL syntax. The result uses scalar names such as
+`"number"`, `"date_time"`, `"day_time"` and `"year_month"`, and structural
+tuples such as `{:list, "number"}` and `{:context, fields}`. An unresolved
+type is `:unknown`. The analyzer inspects declarations, overloads and
+expression structure without running registered functions or reading the
+clock. Pass a prebuilt `Boxic.FEEL.ExternalFunctions` registry for host
+signatures. Syntax failures and invalid declarations return error tuples.
+Static diagnostics carry a code and subject. They are advisory and cannot
+predict value-dependent failures such as division by zero.
+
+`Boxic.FEEL.functions/0` lists the standard functions in display order.
+Use `name` for FEEL source and `id` to match parsed identifiers. Each
+overload has `parameters` with name, type, optional and variadic flags,
+and a `result` type. Optional tails also appear as shorter overloads.
+The number constructor accepts either one argument or all three.
+
+`Boxic.FEEL.references/2` and `references_ast/2` work with sample contexts.
+They group distinct paths by inputs, function calls, locally bound names
+and unresolved filter fields. For example, in `orders[paid].total`, an
+undeclared `paid` may come from the row. The filter produces a computed
+value, so the input path ends at `orders`. A row can also shadow a known
+outer name. Static references include branches that may never run.
+
+To detect missing inputs at runtime, pass `missing_input: :report` and an
+`on_diagnostic:` callback. Only evaluated missing names emit the redacted
+`:missing_input` event. Explicit null values and skipped branches do not.
+The default is `:ignore`. Strict mode stops on the first error.
+
+### Transforming a context
+
+DMN 1.6 section 10.3.2.11.1 puts all sibling entries in scope, including
+later declarations. In `{currency: amount.currency, amount: ...}`, the
+currency reads the local result. Boxic allows the initializer of `amount`
+to read an outer binding of its own name. To keep the input available to
+both entries, capture it under a distinct parameter.
+
+```feel
+(function(source) {
+  currency: source.currency,
+  amount: string(number(source.amount) * 2)
+})(amount)
+```
+
+With the optional Money extension, `money(amount) * 2` returns the native
+value and `Boxic.Money.dump/1` converts it back to a portable context.
+
+## Optional host types
+
+Use `extensions: [MyExtension]` to enable a trusted `Boxic.FEEL.Extension`
+module for one evaluation. Editors can use `Boxic.FEEL.infer_scalar/3` with
+a sample context and `Boxic.FEEL.Extension.catalog/1` to suggest properties.
+The separate `boxic_money` package adds native `ex_money` values.
 
 ## 0.5.0 evaluation changes
 

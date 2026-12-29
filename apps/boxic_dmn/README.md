@@ -6,7 +6,7 @@ evaluation and does not require a JVM.
 
 ## Installation
 
-Use Elixir 1.20.x. Boxic DMN 0.6.0 includes `boxic_feel ~> 0.5.0` as a
+Use Elixir 1.20.x. Boxic DMN 0.6.1 includes `boxic_feel ~> 0.5.1` as a
 dependency and uses OTP's `xmerl` SAX parser. Schema rules compile from the
 packaged DMN 1.5 and 1.6 XSDs. No system XML executable is required.
 
@@ -18,10 +18,40 @@ Add `boxic_dmn` to `mix.exs`:
 ```elixir
 def deps do
   [
-    {:boxic_dmn, "~> 0.6.0"}
+    {:boxic_dmn, "~> 0.6.1"}
   ]
 end
 ```
+
+## Inspecting expression languages
+
+Use `Boxic.DMN.expression_languages/1` to check a normalized model before
+editing or publishing it. The result includes the definitions default and
+effective dialect at each expression location. Imported nodes use their
+declaring document's default. The keys follow the normalized model and use
+zero-based indexes.
+
+```elixir
+{:ok, languages} = Boxic.DMN.expression_languages(model)
+default = Map.fetch!(languages, :definitions)
+overrides = Enum.reject(languages, fn {_location, dialect} -> dialect == default end)
+```
+
+For a top-level decision table with ID `"d"` on the decision, the first
+rule's first output is keyed by
+`{{:decision, "d", :expression}, :rules, 0, :output_entries, 0}`.
+A default output uses `{{:decision, "d", :expression}, :outputs, 0, :default_output}`.
+Nested locations wrap their parent path. A BKM starts with `{:bkm, id, :expression}`.
+The inventory includes normalized type constraints and allowed values.
+Unsupported language declarations return errors with their locations.
+
+## Optional host types
+
+With `boxic_feel` 0.5.1 or later, evaluation accepts
+`extensions: [Boxic.Money]` when the separate `boxic_money` package is installed.
+The extension applies to expressions and decision-table tests for that call.
+The model still determines the dialect. Native values can pass through
+untyped variables. Models that use these operations depend on host support.
 
 ## Quick start
 
@@ -148,8 +178,8 @@ BOXIC_DMN_HEX_BUILD=true mix hex.publish
 
 ## Upgrading from 0.5.0
 
-1. Change the DMN version constraint to `~> 0.6.0` and run
-   `mix deps.update boxic_dmn`. Keep any direct FEEL dependency at `~> 0.5.0`.
+1. Change the DMN version constraint to `~> 0.6.1` and run
+   `mix deps.update boxic_dmn`. Keep any direct FEEL dependency at `~> 0.5.1`.
 2. Run `Boxic.DMN.validate_xml_schema/1` on your models. Move any
    `itemDefinition` elements after imports and before the first decision
    or input. Some older system validators accepted them out of order.

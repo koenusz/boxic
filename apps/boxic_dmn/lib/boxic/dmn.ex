@@ -36,6 +36,20 @@ defmodule Boxic.DMN do
           | {atom(), term(), term(), term()}
 
   @doc """
+  Returns effective dialects by location in a normalized model.
+
+  The definitions default is keyed by :definitions. Root expressions use
+  {:decision, id, :expression} or {:bkm, id, :expression}. Nested paths
+  start with the parent path. Table clauses append the group, zero-based
+  row index and field. Rule cells also append the zero-based column index.
+  Only present expressions are included. Inspect imported models separately
+  through their scopes when interested in their definitions defaults.
+  """
+  @spec expression_languages(Model.t()) ::
+          {:ok, %{term() => :feel | :b_feel}} | {:error, [validation_error()]}
+  defdelegate expression_languages(model), to: Validator
+
+  @doc """
   Loads a DMN document from either an XML string or a file path.
 
   New code should prefer `load_xml/1` or `load_file/1`, which avoid input

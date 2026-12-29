@@ -53,6 +53,29 @@ defmodule Boxic.FEEL.ConformanceRegressionTest do
              FEEL.evaluate("some i in [1], satisfies true")
   end
 
+  test "an entry can read its outer value while siblings see its local result" do
+    context = %{"amount" => %{"currency" => "USD", "amount" => "63.20"}}
+    original = "{currency: amount.currency, amount: string(number(amount.amount) * 2)}"
+
+    safe =
+      "(function(source) {currency: source.currency, amount: string(number(source.amount) * 2)})(amount)"
+
+    for dialect <- [:feel, :b_feel] do
+      opts = [dialect: dialect, on_diagnostic: &send(self(), &1)]
+
+      assert {:ok, %{"currency" => nil, "amount" => "126.40"}} =
+               FEEL.evaluate(original, context, opts)
+
+      assert_received %{code: :missing_property}
+
+      assert {:ok, %{"currency" => "USD", "amount" => "126.40"}} =
+               FEEL.evaluate(safe, context, opts)
+
+      assert {:ok, nil} = FEEL.evaluate("{x:x}", %{}, opts)
+      assert_received %{code: :cyclic_context}
+    end
+  end
+
   test "context dependencies respect local bindings and report cycles" do
     assert {:ok, Decimal.new(3)} == FEEL.evaluate("{a: b + 1, b: 2}.a")
     assert {:ok, Decimal.new(3)} == FEEL.evaluate("{a: b + 1, b: 2}.a", %{"b" => Decimal.new(9)})

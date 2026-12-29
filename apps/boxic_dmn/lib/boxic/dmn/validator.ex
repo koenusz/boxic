@@ -481,65 +481,118 @@ defmodule Boxic.DMN.Validator do
   defp profile_errors(%Model{source_profile: profile}),
     do: [{:dmn_version_mismatch, profile, :dmn_1_5}]
 
-  defp validate_expression_languages(%Model{} = model) do
-    decision_errors =
+  defp expression_language_errors(expr, model, path),
+    do: for({:error, error} <- language_results(expr, model, path), do: error)
+
+  defp validate_expression_languages(model),
+    do: for({:error, error} <- language_results(model), do: error)
+
+  @doc false
+  def expression_languages(%Model{} = model) do
+    results = [resolve_language(model, nil, :definitions) | language_results(model)]
+
+    case for({:error, error} <- results, do: error) do
+      [] -> {:ok, Map.new(results, fn {:ok, entry} -> entry end)}
+      errors -> {:error, errors}
+    end
+  end
+
+  defp language_results(%Model{} = model) do
+    decision_results =
       Enum.flat_map(model.decisions, fn {id, decision} ->
-        expression_language_errors(decision.expression, model, {:decision, id, :expression})
+        language_results(
+          decision.expression,
+          declaration_scope(model, id),
+          {:decision, id, :expression}
+        )
       end)
 
-    bkm_errors =
+    bkm_results =
       Enum.flat_map(model.bkms, fn {id, bkm} ->
-        expression_language_errors(bkm.expression, model, {:bkm, id, :expression})
+        language_results(bkm.expression, declaration_scope(model, id), {:bkm, id, :expression})
       end)
 
-    decision_errors ++ bkm_errors
+    constraints =
+      Enum.flat_map(model.item_definitions, fn {name, item} ->
+        constraint_languages(item, declaration_scope(model, name), {:item_definition, name})
+      end)
+
+    decision_results ++ bkm_results ++ constraints
   end
 
-  defp expression_language_errors(nil, _model, _path), do: []
-
-  defp expression_language_errors(%LiteralExpression{} = expression, model, path) do
-    language_error(model, expression.expression_language, path)
+  # Looking up a default does not require re-merging the entire import graph.
+  defp declaration_scope(model, id) when is_binary(id) do
+    case String.split(id, "#", parts: 2) do
+      [ns, _] -> Map.get(model.scopes, ns, model)
+      _ -> model
+    end
   end
 
-  defp expression_language_errors(%DecisionTable{} = table, model, path) do
-    cells =
-      Enum.flat_map(table.inputs, &[&1.expression, &1.allowed_values]) ++
-        Enum.flat_map(table.outputs, &[&1.allowed_values, &1.default_output]) ++
-        Enum.flat_map(table.rules, &(&1.input_entries ++ &1.output_entries))
+  defp declaration_scope(model, _), do: model
 
-    cells
-    |> Enum.reject(&is_nil/1)
-    |> Enum.map(&Model.TableCell.language/1)
-    |> Enum.uniq()
-    |> Enum.flat_map(&language_error(model, &1, path))
+  defp constraint_languages(item, model, path) do
+    own =
+      for field <- [:allowed_values, :type_constraint],
+          not is_nil(Map.get(item, field)),
+          do: resolve_language(model, nil, {path, field})
+
+    own ++
+      Enum.flat_map(item.components, fn component ->
+        constraint_languages(component, model, {path, :component, component.name})
+      end)
   end
 
-  defp expression_language_errors(%ContextExpression{entries: entries}, model, path) do
+  defp language_results(nil, _model, _path), do: []
+
+  defp language_results(%LiteralExpression{} = expression, model, path) do
+    [resolve_language(model, expression.expression_language, path)]
+  end
+
+  defp language_results(%DecisionTable{} = table, model, path) do
+    for {group, rows, fields} <- [
+          {:inputs, table.inputs, [:expression, :allowed_values]},
+          {:outputs, table.outputs, [:allowed_values, :default_output]},
+          {:rules, table.rules, [:input_entries, :output_entries]}
+        ],
+        {row, index} <- Enum.with_index(rows),
+        field <- fields,
+        {cell, column} <- Enum.with_index(List.wrap(Map.fetch!(row, field))),
+        not is_nil(cell) do
+      location =
+        if group == :rules,
+          do: {path, group, index, field, column},
+          else: {path, group, index, field}
+
+      resolve_language(model, Model.TableCell.language(cell), location)
+    end
+  end
+
+  defp language_results(%ContextExpression{entries: entries}, model, path) do
     entries
     |> Enum.with_index()
     |> Enum.flat_map(fn {entry, index} ->
-      expression_language_errors(entry.expression, model, {path, :context_entry, index})
+      language_results(entry.expression, model, {path, :context_entry, index})
     end)
   end
 
-  defp expression_language_errors(%Invocation{} = invocation, model, path) do
-    expression_language_errors(invocation.function, model, {path, :function}) ++
+  defp language_results(%Invocation{} = invocation, model, path) do
+    language_results(invocation.function, model, {path, :function}) ++
       Enum.flat_map(invocation.bindings, fn binding ->
-        expression_language_errors(binding.expression, model, {path, :binding, binding.parameter})
+        language_results(binding.expression, model, {path, :binding, binding.parameter})
       end)
   end
 
-  defp expression_language_errors(%FunctionDefinition{body: body}, model, path),
-    do: expression_language_errors(body, model, {path, :function_body})
+  defp language_results(%FunctionDefinition{body: body}, model, path),
+    do: language_results(body, model, {path, :function_body})
 
-  defp expression_language_errors(%Relation{rows: rows}, model, path) do
+  defp language_results(%Relation{rows: rows}, model, path) do
     rows
     |> Enum.with_index()
     |> Enum.flat_map(fn {row, row_index} ->
       row
       |> Enum.with_index()
       |> Enum.flat_map(fn {expression, column_index} ->
-        expression_language_errors(
+        language_results(
           expression,
           model,
           {path, :relation_cell, row_index, column_index}
@@ -548,43 +601,43 @@ defmodule Boxic.DMN.Validator do
     end)
   end
 
-  defp expression_language_errors(%ListExpression{items: items}, model, path) do
+  defp language_results(%ListExpression{items: items}, model, path) do
     items
     |> Enum.with_index()
     |> Enum.flat_map(fn {expression, index} ->
-      expression_language_errors(expression, model, {path, :list_item, index})
+      language_results(expression, model, {path, :list_item, index})
     end)
   end
 
-  defp expression_language_errors(%ConditionalExpression{} = expression, model, path) do
-    expression_language_errors(expression.condition, model, {path, :if}) ++
-      expression_language_errors(expression.then_branch, model, {path, :then}) ++
-      expression_language_errors(expression.else_branch, model, {path, :else})
+  defp language_results(%ConditionalExpression{} = expression, model, path) do
+    language_results(expression.condition, model, {path, :if}) ++
+      language_results(expression.then_branch, model, {path, :then}) ++
+      language_results(expression.else_branch, model, {path, :else})
   end
 
-  defp expression_language_errors(%FilterExpression{} = expression, model, path) do
-    expression_language_errors(expression.source, model, {path, :source}) ++
-      expression_language_errors(expression.match, model, {path, :match})
+  defp language_results(%FilterExpression{} = expression, model, path) do
+    language_results(expression.source, model, {path, :source}) ++
+      language_results(expression.match, model, {path, :match})
   end
 
-  defp expression_language_errors(%IteratorExpression{} = expression, model, path) do
-    expression_language_errors(expression.source, model, {path, :source}) ++
-      expression_language_errors(expression.body, model, {path, :body})
+  defp language_results(%IteratorExpression{} = expression, model, path) do
+    language_results(expression.source, model, {path, :source}) ++
+      language_results(expression.body, model, {path, :body})
   end
 
-  defp expression_language_errors(_expression, _model, _path), do: []
+  defp language_results(_expression, _model, _path), do: []
 
-  defp language_error(model, local_declaration, path) do
+  defp resolve_language(model, local_declaration, path) do
     case Compatibility.expression_language(
            model.source_profile,
            model.definitions.expression_language,
            local_declaration
          ) do
-      {:ok, _language} ->
-        []
+      {:ok, language} ->
+        {:ok, {path, Boxic.FEEL.dialect_for_language(language)}}
 
       {:error, {:unsupported_expression_language, language}} ->
-        [{:unsupported_expression_language, path, language}]
+        {:error, {:unsupported_expression_language, path, language}}
     end
   end
 

@@ -85,7 +85,7 @@ growing the BEAM atom table. Other extension names receive
 `:unsupported_xml_name`. Recognized extensions are still fidelity-loss content
 and therefore block serialization.
 
-Boxic DMN 0.6.0 compiles DMN schema rules at build time from both bundled
+Boxic DMN 0.6.1 compiles DMN schema rules at build time from both bundled
 XSD families. The BEAM validator enforces content order, cardinality, type
 extensions, substitution groups, local declarations, namespace constraints,
 ID uniqueness and scalar restrictions. The `:xml_schema_invalid` diagnostic reports a bounded
@@ -93,7 +93,7 @@ atom in `details.reason`. Version 0.5.0 returned process output instead. It does
 a document or compile arbitrary XSDs. Lax extension wildcards validate
 known declarations and allow unknown foreign content.
 
-Only the development comparison requires `xmllint` in 0.6.0. Run
+Only the development comparison requires `xmllint` in 0.6.1. Run
 `mix run scripts/check_dmn_schema.exs` from the umbrella root to compare
 both profiles with `xmllint --nonet`. libxml2 2.9.14 accepts an item definition
 after a decision. Boxic follows the `tDefinitions` sequence and rejects

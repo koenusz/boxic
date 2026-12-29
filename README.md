@@ -12,15 +12,16 @@ umbrella project containing:
 
 - `boxic_feel`, the FEEL parser, evaluator, standard library, and Elixir
   external-function boundary;
+- [`boxic_money`](apps/boxic_money/README.md), an optional `ex_money` extension for FEEL and DMN
 - `boxic_dmn`, the DMN XML loader, validator, and decision evaluator; and
 - `boxic_dmn_tck`, the internal compatibility harness for the official DMN
   Technology Compatibility Kit (TCK).
 
 ## Quick start
 
-Add `{:boxic_dmn, "~> 0.6.0"}` to your application for DMN 1.5 and 1.6.
+Add `{:boxic_dmn, "~> 0.6.1"}` to your application for DMN 1.5 and 1.6.
 It includes FEEL and validates XML on the BEAM without a system executable.
-For standalone FEEL, use `{:boxic_feel, "~> 0.5.0"}`.
+For standalone FEEL, use `{:boxic_feel, "~> 0.5.1"}`.
 See [upgrading from DMN 0.5.0](apps/boxic_dmn/README.md#upgrading-from-050)
 for changes to diagnostics, XML ordering and deployment.
 

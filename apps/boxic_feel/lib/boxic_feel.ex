@@ -38,8 +38,11 @@ defmodule Boxic.FEEL do
           | {:quantifier, :some | :every, String.t(), ast(), ast()}
           | {:between, ast(), ast(), ast()}
           | {:instance_of, ast(), String.t()}
-          | {:function, [String.t()], ast()}
-          | {:call, ast(), [ast()]}
+          | {:function, [{String.t(), String.t() | nil}], ast()}
+          | {:call, ast(), [ast() | {:named_arg, String.t(), ast()}]}
+  @typedoc "A complete decision-table input entry with tests in source order."
+  @type unary_tests :: :wildcard | {:positive | :negative, nonempty_list(ast())}
+
   @type context :: %{
           optional(
             String.t()
@@ -61,6 +64,7 @@ defmodule Boxic.FEEL do
 
   @type option ::
           {:dialect, dialect()}
+          | {:extensions, [module()]}
           | Diagnostics.option()
           | {:external_functions, module() | ExternalFunctions.t()}
           | {:external_function_precedence, :builtins | :registered}
@@ -109,6 +113,8 @@ defmodule Boxic.FEEL do
 
     * `:error_mode` - `:lenient` (default) reports semantic errors and continues with null.
       `:strict` stops at the first semantic error and returns null for the evaluation.
+    * `:missing_input` - use :report for evaluated missing names. Defaults to :ignore.
+    * `:extensions` - trusted modules implementing Boxic.FEEL.Extension for this evaluation.
     * `:on_diagnostic` - unary function receiving a redacted event for each reported
       error or B-FEEL warning. Defaults to Logger. Syntax and host errors retain error tuples.
     * `:dialect` - `:feel` (the default) or `:b_feel`. See `t:dialect/0`.
@@ -120,6 +126,90 @@ defmodule Boxic.FEEL do
   def evaluate(expression, context \\ %{}, opts \\ [])
       when is_binary(expression) and is_map(context) and is_list(opts) do
     with {:ok, ast} <- parse(expression, context), do: evaluate_ast(ast, context, opts)
+  end
+
+  @doc """
+  Lists standard built-ins by canonical FEEL spelling. Each entry has an AST
+  identifier and overloads with named, typed parameters and a result type.
+  Optional parameters can be omitted. A variadic parameter represents one
+  or more arguments. Generic list elements are represented by "Any".
+  """
+  @spec functions() :: [map()]
+  defdelegate functions(), to: Boxic.FEEL.Catalog
+
+  @type reference_groups :: %{
+          inputs: [[String.t()]],
+          functions: [[String.t()]],
+          bound: [[String.t()]],
+          dynamic: [[String.t()]]
+        }
+
+  @doc """
+  Collects sorted, distinct reference paths without executing the expression.
+  Context keys disambiguate names. Functions include direct calls and built-in
+  values. Bound references include parameters, iterators and local entries.
+  Unresolved names inside filters are dynamic because row fields can shadow
+  outer inputs. Paths stop at computed values such as calls and filters.
+  """
+  @spec references(String.t(), context()) :: {:ok, reference_groups()} | {:error, Error.t()}
+  def references(source, context \\ %{}) do
+    with {:ok, ast} <- parse(source, context), do: references_ast(ast, context)
+  end
+
+  @doc "Collects reference paths from a validated expression tree."
+  @spec references_ast(ast(), context()) :: {:ok, reference_groups()} | {:error, Error.t()}
+  def references_ast(ast, context \\ %{}) do
+    with :ok <- AST.validate(ast), do: {:ok, Boxic.FEEL.References.collect(ast, context)}
+  end
+
+  @doc """
+  Analyzes FEEL source using a map of input names to FEEL type declarations,
+  for example %{"orders" => "list<context<total: number>>"}. Returns a type,
+  references and static diagnostics. Scalar types are strings. Structural
+  types use {:list, type}, {:range, type}, {:context, fields} or
+  {:function, parameters, result}. Unresolved types are :unknown.
+
+  No expression or registered function is evaluated. Supply a prebuilt
+  external function registry for signature information. Extensions supply
+  trusted type metadata. Syntax and invalid declarations return error tuples.
+  """
+  @spec analyze(String.t(), %{String.t() => String.t()}, [option()]) ::
+          {:ok, map()} | {:error, Error.t()}
+  def analyze(source, declarations \\ %{}, opts \\ []) when is_map(declarations) do
+    with true <- Diagnostics.valid_options?(opts, [:dialect]),
+         true <- Keyword.get(opts, :dialect, :feel) in [:feel, :b_feel],
+         true <-
+           is_nil(opts[:external_functions]) or
+             is_struct(opts[:external_functions], ExternalFunctions),
+         {:ok, context} <- evaluator_context(%{}, opts) do
+      Boxic.FEEL.Extension.run(Keyword.get(opts, :extensions, []), fn ->
+        Boxic.FEEL.Types.analyze(source, declarations, with_dialect(context, opts))
+      end)
+    else
+      false ->
+        {:error,
+         Error.new(:invalid_option, "expected a dialect and prebuilt registry for analysis")}
+
+      error ->
+        error
+    end
+  end
+
+  @doc """
+  Infers a scalar result type from an expression and sample context without
+  evaluating the expression. Returns a type name or `:unknown` for unresolved
+  and compound results. Extension metadata is available via
+  `Boxic.FEEL.Extension.catalog/1`.
+  """
+  @spec infer_scalar(String.t(), context(), [option()]) ::
+          {:ok, String.t() | :unknown} | {:error, Error.t()}
+  def infer_scalar(expression, context \\ %{}, opts \\ []) do
+    with {:ok, context} <- evaluator_context(context, opts),
+         {:ok, ast} <- parse(expression, context) do
+      Diagnostics.expression(context, opts, fn ->
+        {:ok, Boxic.FEEL.Types.infer_scalar(ast, with_dialect(context, opts))}
+      end)
+    end
   end
 
   @doc """
@@ -135,6 +225,27 @@ defmodule Boxic.FEEL do
            Diagnostics.expression(context, opts, fn ->
              Evaluator.eval(ast, with_dialect(context, opts))
            end)
+  end
+
+  @doc """
+  Parses a complete unary-test entry without evaluating expressions or calling functions.
+
+  Context keys supply names for longest-token matching. FEEL and B-FEEL share
+  this grammar. A leading negation applies to the whole list of tests.
+
+      iex> Boxic.FEEL.parse_unary_tests("-")
+      {:ok, :wildcard}
+
+      iex> Boxic.FEEL.parse_unary_tests("not(false, true)")
+      {:ok, {:negative, [{:literal, false}, {:literal, true}]}}
+
+      iex> Boxic.FEEL.parse_unary_tests("a-b", %{"a-b" => nil})
+      {:ok, {:positive, [{:identifier, "a-b"}]}}
+  """
+  @spec parse_unary_tests(String.t(), context()) :: {:ok, unary_tests()} | {:error, Error.t()}
+  def parse_unary_tests(expression, context \\ %{})
+      when is_binary(expression) and is_map(context) do
+    with {:ok, tokens} <- Tokenizer.tokens(expression, context), do: Parser.parse_entry(tokens)
   end
 
   @doc """

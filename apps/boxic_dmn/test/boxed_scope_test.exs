@@ -96,6 +96,74 @@ defmodule Boxic.DMN.BoxedScopeTest do
     end
   end
 
+  test "inventory includes nested BKM expressions, profile defaults and local overrides" do
+    model = load("<list>#{literal("1")}</list>")
+
+    bkm = %DMN.Model.BusinessKnowledgeModel{
+      expression: %DMN.Model.FunctionDefinition{
+        body: %DMN.Model.LiteralExpression{text: "true", expression_language: @business}
+      }
+    }
+
+    model = %{model | bkms: %{"b" => bkm}}
+    assert {:ok, languages} = DMN.expression_languages(model)
+    assert languages[{{:bkm, "b", :expression}, :function_body}] == :b_feel
+    assert languages[{{:decision, "d", :expression}, :list_item, 0}] == :feel
+
+    assert {:error, [{:unsupported_expression_language, _, @business}]} =
+             DMN.expression_languages(%{model | source_profile: :dmn_1_5})
+  end
+
+  test "type constraints and component domains inherit the declaring language" do
+    model = load(literal("1"))
+
+    item = %DMN.Model.ItemDefinition{
+      type_constraint: "true",
+      components: [
+        %DMN.Model.ItemComponent{name: "x", allowed_values: "1, 2"}
+      ]
+    }
+
+    assert {:ok, langs} =
+             DMN.expression_languages(%{model | item_definitions: %{"Record" => item}})
+
+    root = {:item_definition, "Record"}
+    assert langs[{root, :type_constraint}] == :feel
+    assert langs[{{root, :component, "x"}, :allowed_values}] == :feel
+  end
+
+  test "imported expressions inherit their declaring document's language" do
+    model = load(literal("1"))
+
+    imported = %{
+      model
+      | definitions: %{model.definitions | namespace: "urn:other", expression_language: @business}
+    }
+
+    merged = %{
+      model
+      | decisions: Map.put(model.decisions, "urn:other#d", imported.decisions["d"]),
+        scopes: %{"urn:scope" => model, "urn:other" => imported}
+    }
+
+    assert {:ok, languages} = DMN.expression_languages(merged)
+    assert languages[{:decision, "urn:other#d", :expression}] == :b_feel
+    assert languages[{:decision, "d", :expression}] == :feel
+  end
+
+  test "boxed sibling sees the local entry while its own initializer reads the input" do
+    expression = """
+    <context>
+      <contextEntry><variable name="first"/>#{literal("amount + 1")}</contextEntry>
+      <contextEntry><variable name="amount"/>#{literal("amount * 2")}</contextEntry>
+      <contextEntry>#{literal("first")}</contextEntry>
+    </context>
+    """
+
+    assert {:ok, value} = DMN.evaluate(load(expression), "Result", %{"amount" => Decimal.new(3)})
+    assert Decimal.equal?(value, 7)
+  end
+
   test "individual table expressions retain language declarations through editing and export" do
     table = """
     <decisionTable>
@@ -112,6 +180,19 @@ defmodule Boxic.DMN.BoxedScopeTest do
     """
 
     model = load(table)
+    root = {:decision, "d", :expression}
+    assert {:ok, languages} = DMN.expression_languages(model)
+
+    assert languages == %{
+             :definitions => :feel,
+             {root, :inputs, 0, :expression} => :b_feel,
+             {root, :inputs, 0, :allowed_values} => :feel,
+             {root, :outputs, 0, :allowed_values} => :feel,
+             {root, :outputs, 0, :default_output} => :b_feel,
+             {root, :rules, 0, :input_entries, 0} => :feel,
+             {root, :rules, 0, :output_entries, 0} => :b_feel
+           }
+
     assert {:ok, false} = DMN.evaluate(model, "Result", %{}, error_mode: :strict)
 
     assert {:ok, edited} =
@@ -157,6 +238,15 @@ defmodule Boxic.DMN.BoxedScopeTest do
       )
 
     assert {:ok, model} = DMN.load_xml(source)
+    root = {:decision, "d", :expression}
+    assert {:ok, languages} = DMN.expression_languages(model)
+
+    assert languages == %{
+             :definitions => :b_feel,
+             {root, :rules, 0, :output_entries, 0} => :feel,
+             {root, :rules, 0, :output_entries, 1} => :b_feel
+           }
+
     assert {:ok, %{"plain" => nil, "business" => false}} = DMN.evaluate(model, "Result")
   end
 

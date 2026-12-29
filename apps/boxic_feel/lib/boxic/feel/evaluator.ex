@@ -6,6 +6,7 @@ defmodule Boxic.FEEL.Evaluator do
     Diagnostics,
     Duration,
     Error,
+    Extension,
     ExternalFunctions,
     Function,
     Names,
@@ -25,8 +26,7 @@ defmodule Boxic.FEEL.Evaluator do
   end
 
   defp run_unary_test(expression, value, context) do
-    with {:ok, tokens} <- Boxic.FEEL.Tokenizer.tokens(expression, context),
-         {:ok, entry} <- Boxic.FEEL.Parser.parse_entry(tokens) do
+    with {:ok, entry} <- Boxic.FEEL.parse_unary_tests(expression, context) do
       match_entry(entry, value, context)
     end
   end
@@ -72,7 +72,9 @@ defmodule Boxic.FEEL.Evaluator do
         {:ok, value}
 
       :error ->
-        Builtins.resolve(name)
+        result = Builtins.resolve(name)
+        if result == {:ok, nil}, do: Diagnostics.missing_input()
+        result
     end
   end
 
@@ -160,7 +162,8 @@ defmodule Boxic.FEEL.Evaluator do
   def eval({:range, start_inclusive, end_inclusive, start_ast, end_ast}, context) do
     with {:ok, start_value} <- eval(start_ast, context),
          {:ok, end_value} <- eval(end_ast, context) do
-      if Semantics.kind(start_value) in [:number, :string, :date, :time, :date_time, :duration] and
+      if (Semantics.kind(start_value) in [:number, :string, :date, :time, :date_time, :duration] or
+            not is_nil(Extension.owner(start_value))) and
            Semantics.order_test(:lte, start_value, end_value) do
         {:ok,
          %Range{
@@ -361,10 +364,20 @@ defmodule Boxic.FEEL.Evaluator do
   def eval({:unary, :negate, expr}, context) do
     with {:ok, value} <- eval(expr, context) do
       case value do
-        nil -> {:ok, nil}
-        %Decimal{} = decimal -> finite_number(fn -> decimal_negate(decimal) end)
-        %Duration{} = duration -> {:ok, Duration.negate(duration)}
-        _ -> {:error, error(:type_error, "negation requires a number")}
+        nil ->
+          {:ok, nil}
+
+        %Decimal{} = decimal ->
+          finite_number(fn -> decimal_negate(decimal) end)
+
+        %Duration{} = duration ->
+          {:ok, Duration.negate(duration)}
+
+        _ ->
+          case Extension.owner(value) do
+            {module, _} -> Extension.result(module.arithmetic(:negate, value, nil), :negate)
+            nil -> {:error, error(:type_error, "negation requires a number")}
+          end
       end
     end
   end
@@ -378,6 +391,17 @@ defmodule Boxic.FEEL.Evaluator do
 
   # Operators are evaluated by FEEL unless the context selects the B-FEEL dialect.
   defp binary_operation(context, op, left, right) do
+    owner =
+      if op in [:plus, :minus, :mul, :div, :pow],
+        do: Extension.owner(left) || Extension.owner(right)
+
+    case owner do
+      {module, _} -> Extension.result(module.arithmetic(op, left, right), op)
+      nil -> standard_binary(context, op, left, right)
+    end
+  end
+
+  defp standard_binary(context, op, left, right) do
     bfeel = BFEEL.enabled?(context)
 
     cond do
@@ -488,7 +512,12 @@ defmodule Boxic.FEEL.Evaluator do
     property_value(range, property)
   end
 
-  defp property_value(map, key), do: Map.get(map, key)
+  defp property_value(map, key) do
+    case Extension.owner(map) do
+      {module, _} -> module.property(map, key)
+      nil -> Map.get(map, key)
+    end
+  end
 
   defp descendant_values(context, key) do
     Enum.flat_map(OrderedContext.entries(context), fn {entry_key, entry_value} ->
@@ -542,12 +571,26 @@ defmodule Boxic.FEEL.Evaluator do
       :error ->
         case Map.fetch(context, name) do
           {:ok, callable} -> {:ok, callable}
-          :error -> {:error, error(:unknown_identifier, "unknown identifier #{inspect(name)}")}
+          :error -> resolve_constructor(name)
         end
     end
   end
 
   defp resolve_callable(ast, context), do: eval(ast, context)
+
+  defp resolve_constructor(name) do
+    case Extension.lookup(name) do
+      {module, _} ->
+        {:ok,
+         {:external_function,
+          fn args ->
+            Extension.result(module.construct(OrderedContext.public(args)), :constructor)
+          end}}
+
+      nil ->
+        {:error, error(:unknown_identifier, "unknown identifier #{inspect(name)}")}
+    end
+  end
 
   defp eval_call_args([], _context, acc), do: {:ok, Enum.reverse(acc)}
 
