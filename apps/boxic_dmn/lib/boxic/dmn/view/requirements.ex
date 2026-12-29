@@ -12,10 +12,16 @@ defmodule Boxic.DMN.View.Requirements do
 
   # Each figure is a partial DRD under §6.2.4. A service is expanded in its
   # own figure and shown collapsed when invoked by another element.
-  def render(root) do
+  def render(root, anchors) do
     nodes = Enum.filter(children(root), &(kind(&1) in @nodes))
     index = for n <- nodes, id = attr(n, "id"), into: %{}, do: {id, n}
-    env = %{index: index, namespace: attr(root, "namespace"), labels: labels(root)}
+
+    env = %{
+      index: index,
+      namespace: attr(root, "namespace"),
+      labels: labels(root),
+      anchors: anchors
+    }
 
     used =
       for node <- nodes,
@@ -39,13 +45,34 @@ defmodule Boxic.DMN.View.Requirements do
   end
 
   defp labels(root) do
-    diagram = root |> one("DMNDI") |> one("DMNDiagram")
+    di = one(root, "DMNDI")
+    diagram = one(di, "DMNDiagram")
 
-    for shape <- all(diagram, "DMNShape"),
-        label = one(one(shape, "DMNLabel"), "Text"),
-        id = attr(shape, "dmnElementRef"),
+    for item <- children(diagram),
+        kind(item) in ["DMNShape", "DMNEdge"],
+        label = one(one(item, "DMNLabel"), "Text"),
+        id = local_id(item, diagram, di, root),
         into: %{},
-        do: {List.last(String.split(id, ":")), value(label)}
+        do: {id, value(label)}
+  end
+
+  # A foreign QName can share the local id of an unrelated element.
+  defp local_id(item, diagram, di, root) do
+    case String.split(String.trim(attr(item, "dmnElementRef")), ":", parts: 2) do
+      [id] ->
+        id
+
+      [prefix, id] ->
+        ns = Enum.find_value([item, diagram, di, root], &attr(&1, "xmlns:" <> prefix))
+        if ns == attr(root, "namespace"), do: id
+    end
+  end
+
+  defp edge_label(node, env) do
+    case Map.fetch(env.labels, attr(node, "id")) do
+      {:ok, text} -> ["<figcaption>", escape(text), "</figcaption>"]
+      :error -> []
+    end
   end
 
   defp label(node, env), do: escape(Map.get(env.labels, attr(node, "id"), name(node)))
@@ -79,6 +106,7 @@ defmodule Boxic.DMN.View.Requirements do
 
     [
       "<figure class=edge>",
+      edge_label(node, env),
       endpoint(from, env),
       ~s|<svg class=arrow role=img aria-label="Association #{escape(direction)}" viewBox="0 0 100 40"><path d="M1 20 H99" stroke="currentColor" stroke-dasharray="2 4"/>|,
       if(direction == "Both",
@@ -109,7 +137,10 @@ defmodule Boxic.DMN.View.Requirements do
     case lookup(href, env) do
       nil ->
         [
-          "<p>Unresolved ",
+          "<figure class=single>",
+          edge_label(edge, env),
+          shape(target, env, true),
+          "</figure><p>Unresolved ",
           kind,
           " requirement <code>",
           escape(href),
@@ -121,6 +152,7 @@ defmodule Boxic.DMN.View.Requirements do
       source ->
         [
           "<figure class=edge>",
+          edge_label(edge, env),
           shape(source, env, links(source) != []),
           arrow(kind),
           shape(target, env, partial),
@@ -165,12 +197,20 @@ defmodule Boxic.DMN.View.Requirements do
       "\">",
       outline(type),
       "<span>",
-      if(type == "textAnnotation", do: escape(text(node)), else: label(node, env)),
+      shape_text(node, env),
       "</span>",
       if(partial, do: "<b aria-label=\"Other requirements hidden\">…</b>", else: []),
       if(type == "decisionService", do: "<i>+</i>", else: []),
       "</div>"
     ]
+  end
+
+  defp shape_text(node, env) do
+    case {kind(node), Map.get(env.anchors, node)} do
+      {"textAnnotation", _} -> escape(text(node))
+      {_, nil} -> label(node, env)
+      {_, anchor} -> ["<a href=#", anchor, ">", label(node, env), "</a>"]
+    end
   end
 
   defp outline("businessKnowledgeModel"), do: svg("M8 0 H100 V78 L92 100 H0 V22Z")
@@ -185,8 +225,8 @@ defmodule Boxic.DMN.View.Requirements do
     ]
 
   defp expanded(node, env) do
-    output = references(node, "outputDecision")
-    inside = references(node, "encapsulatedDecision") -- output
+    output = references(node, "outputDecision", env)
+    inside = references(node, "encapsulatedDecision", env) -- output
 
     [
       "<figure class=service><strong>",
@@ -198,8 +238,16 @@ defmodule Boxic.DMN.View.Requirements do
     ]
   end
 
-  defp references(node, tag),
-    do: all(node, tag) |> Enum.map(&(attr(&1, "href") || "")) |> Enum.uniq()
+  defp references(node, tag, env) do
+    for member <- all(node, tag), uniq: true do
+      ref = attr(member, "href") || ""
+
+      case lookup(ref, env) do
+        nil -> ref
+        local -> "#" <> attr(local, "id")
+      end
+    end
+  end
 
   defp members(refs, env) do
     nodes =

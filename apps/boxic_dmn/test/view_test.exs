@@ -38,7 +38,7 @@ defmodule Boxic.DMN.ViewTest do
     refute page =~ "<script>"
     for kind <- ~w(Information Knowledge Authority), do: assert(page =~ "#{kind} requirement")
     assert page =~ ~s|class="shape decisionService"|
-    assert page =~ ~r|<figure class=service>.*?Result.*?<hr>.*?Risk</span>|
+    assert page =~ ~r|<figure class=service>.*?Result.*?<hr>.*?>Risk</a></span>|
     assert page =~ "<code>Score(Age)</code>"
     assert {:ok, root} = Document.read(xml)
     assert {:ok, ^page} = View.html(root)
@@ -58,8 +58,12 @@ defmodule Boxic.DMN.ViewTest do
       """)
 
     assert {:ok, page} = View.html(xml)
-    assert page =~ "<th>F</th><th class=in>Age</th><th class=out>Rate<small>1, <u>2</u></small>"
-    assert page =~ "<th class=out>Code</th><th class=note>Basis</th>"
+    assert page =~ "<th rowspan=2>F</th><th class=in>Age</th><th class=out>Rate</th>"
+    assert page =~ "<th class=out>Code</th><th class=note rowspan=2>Basis</th>"
+
+    assert page =~
+             "<tr><td class=in></td><td class=out><small>1, <u>2</u></small></td><td class=out></td></tr>"
+
     assert page =~ "<th>1</th><td class=in><code>&lt;18</code>"
     assert page =~ "<td class=note><code>Reduced</code>"
   end
@@ -89,6 +93,78 @@ defmodule Boxic.DMN.ViewTest do
 
     assert {:ok, page} = View.html(xml)
     assert page =~ "Unresolved Information requirement"
+    assert page =~ ~s|<div class="shape decision"><span>R</span>|
     refute page =~ "<figure class=edge>"
+  end
+
+  test "shape links use the original logic name, local references and escaped edge labels" do
+    xml =
+      doc("""
+      <inputData id="x" name="Original"/>
+      <decision id="d" name="Amount">
+        <informationRequirement id="link"><requiredInput href="#x"/></informationRequirement>
+        <literalExpression><text>Original</text></literalExpression>
+      </decision>
+      <textAnnotation id="a"><text>Note</text></textAnnotation>
+      <association id="assoc"><sourceRef href="#d"/><targetRef href="#a"/></association>
+      <dmndi:DMNDI xmlns:dmndi="https://www.omg.org/spec/DMN/20230324/DMNDI/" xmlns:model="urn:model">
+        <dmndi:DMNDiagram>
+          <dmndi:DMNShape dmnElementRef="model:d">
+            <dmndi:DMNLabel><dmndi:Text>Price</dmndi:Text></dmndi:DMNLabel>
+          </dmndi:DMNShape>
+          <dmndi:DMNShape dmnElementRef="model:x" xmlns:model="urn:other">
+            <dmndi:DMNLabel><dmndi:Text>Foreign</dmndi:Text></dmndi:DMNLabel>
+          </dmndi:DMNShape>
+          <dmndi:DMNEdge dmnElementRef="model:link">
+            <dmndi:DMNLabel><dmndi:Text>&lt;input&gt; &amp; tax</dmndi:Text></dmndi:DMNLabel>
+          </dmndi:DMNEdge>
+          <dmndi:DMNEdge dmnElementRef="assoc">
+            <dmndi:DMNLabel><dmndi:Text>Explains</dmndi:Text></dmndi:DMNLabel>
+          </dmndi:DMNEdge>
+        </dmndi:DMNDiagram>
+      </dmndi:DMNDI>
+      """)
+
+    assert {:ok, page} = View.html(xml)
+    assert page =~ "<span>Original</span>"
+    assert page =~ "<a href=#logic-2>Price</a>"
+    assert page =~ "<div class=title id=logic-2>Amount</div>"
+    assert page =~ "<figcaption>&lt;input&gt; &amp; tax</figcaption>"
+    assert page =~ "<figcaption>Explains</figcaption>"
+  end
+
+  test "a service partitions members by identity across equivalent local reference forms" do
+    xml =
+      doc("""
+      <decision id="out" name="Result"/>
+      <decisionService name="Calculate">
+        <outputDecision href="#out"/>
+        <encapsulatedDecision href="urn:model#out"/>
+      </decisionService>
+      """)
+
+    assert {:ok, page} = View.html(xml)
+    assert page =~ "<figure class=service>"
+    refute page =~ "<hr>"
+  end
+
+  test "collect symbols, input domains and consecutive rule numbers use their own cells" do
+    for {op, symbol} <- [{"SUM", "+"}, {"MIN", "&lt;"}, {"MAX", "&gt;"}, {"COUNT", "#"}] do
+      xml =
+        doc("""
+        <decision name="Score"><decisionTable hitPolicy="COLLECT" aggregation="#{op}" outputLabel="Points">
+          <input><inputExpression><text>Age</text></inputExpression><inputValues><text>&gt;0</text></inputValues></input>
+          <output/>
+          <rule><inputEntry><text>-</text></inputEntry><outputEntry><text>1</text></outputEntry></rule>
+          <rule><inputEntry><text>18</text></inputEntry><outputEntry><text>2</text></outputEntry></rule>
+        </decisionTable></decision>
+        """)
+
+      assert {:ok, page} = View.html(xml)
+      assert page =~ "<th rowspan=2>C#{symbol}</th><th class=in>Age</th><th class=out>Points</th>"
+      assert page =~ "<tr><td class=in><small>&gt;0</small></td><td class=out></td></tr>"
+      assert page =~ "<tr><th>1</th><td class=in><code>-</code>"
+      assert page =~ "<tr><th>2</th><td class=in><code>18</code>"
+    end
   end
 end

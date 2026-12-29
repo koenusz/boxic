@@ -6,14 +6,16 @@ defmodule Boxic.DMN.View.Logic do
   @expressions ~w(literalExpression decisionTable context invocation relation list functionDefinition encapsulatedLogic conditional filter for some every)
   @operators %{"SUM" => "+", "COUNT" => "#", "MIN" => "<", "MAX" => ">"}
 
-  def render(node) do
+  def render(node, anchor) do
     case expression(node) do
       nil ->
         []
 
       expr ->
         [
-          "<article class=logic><div class=title>",
+          "<article class=logic><div class=title id=",
+          anchor,
+          ">",
           escape(name(node)),
           "</div>",
           box(expr, name(node)),
@@ -129,9 +131,32 @@ defmodule Boxic.DMN.View.Logic do
           {"out", label, text(one(out, "outputValues")), text(one(out, "defaultOutputEntry"))}
         end) ++ Enum.map(notes, &{"note", name(&1), "", ""})
 
+    # Figure 8-5. Domains share a second row with their own cell borders.
+    # The hit indicator and annotation headings span the full header.
+    domains? = Enum.any?(columns, fn {_, _, values, default} -> values != "" or default != "" end)
+    span = if domains?, do: " rowspan=2", else: ""
+
     headings =
-      for {class, label, values, default} <- columns do
-        ["<th class=", class, ">", escape(label), domain(values, default), "</th>"]
+      for {class, label, _, _} <- columns do
+        [
+          "<th class=",
+          class,
+          if(class == "note", do: span, else: ""),
+          ">",
+          escape(label),
+          "</th>"
+        ]
+      end
+
+    domains =
+      if domains? do
+        row(
+          for {class, _, values, default} <- columns, class != "note" do
+            ["<td class=", class, ">", domain(values, default), "</td>"]
+          end
+        )
+      else
+        []
       end
 
     rows =
@@ -146,7 +171,8 @@ defmodule Boxic.DMN.View.Logic do
 
     [
       "<table class=rules><thead>",
-      row([header(indicator), headings]),
+      row(["<th", span, ">", escape(indicator), "</th>", headings]),
+      domains,
       "</thead><tbody>",
       rows,
       "</tbody></table>"

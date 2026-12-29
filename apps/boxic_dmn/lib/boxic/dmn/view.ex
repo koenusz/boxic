@@ -2,7 +2,9 @@ defmodule Boxic.DMN.View do
   @moduledoc """
   Standalone, script-free HTML for DMN 1.6 documents. Each requirement is
   a partial diagram. A service has a separate expanded diagram. Layout is
-  generated and label overrides come from the first DMNDI diagram.
+  generated and shape and edge label overrides come from the first DMNDI
+  diagram. Select a decision or knowledge model with logic to jump to its
+  boxed expression.
 
   Logic uses nested boxed expressions and rules as rows. The properties
   section displays the complete serialized property tree. References to
@@ -26,7 +28,16 @@ defmodule Boxic.DMN.View do
   def html(%Element{} = root) do
     with {:ok, xml} <- Document.render(root) do
       title = escape(name(root))
-      logic = children(root) |> Enum.map(&Logic.render/1) |> Enum.reject(&(&1 == []))
+      # Use document positions for navigation, never user-provided HTML ids.
+      boxes =
+        for {node, index} <- Enum.with_index(children(root), 1),
+            anchor = "logic-#{index}",
+            content = Logic.render(node, anchor),
+            content != [],
+            do: {node, anchor, content}
+
+      anchors = Map.new(boxes, fn {node, anchor, _} -> {node, anchor} end)
+      logic = Enum.map(boxes, &elem(&1, 2))
 
       page = [
         "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width, initial-scale=1\">",
@@ -40,7 +51,7 @@ defmodule Boxic.DMN.View do
         "</h1><p>",
         escape(attr(root, "namespace")),
         "</p></header>",
-        Requirements.render(root),
+        Requirements.render(root, anchors),
         if(logic == [], do: [], else: ["<h2>Decision logic</h2>", logic]),
         "<details><summary>Model properties</summary><pre>",
         escape(xml),

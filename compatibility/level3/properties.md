@@ -47,17 +47,36 @@ and diagram geometry. They do not prove every expression is well typed.
 | Tables 32–37 | Policy, aggregation, clauses, allowed values, defaults, rules and annotations | Horizontal table with inputs first, output components, annotations, numbered rows, policy symbol, aggregation marker and underlined defaults. |
 | §§10.2 and 10.5 | Nested expressions, context variables and result, relations, lists, functions, conditional branches, filters, iterators and quantified expressions | Recursive grids with a name box for the top-level logic. |
 
+## Graphical conventions
+
+- §§6.2.1–6.2.6 and 14.4.7. Each figure is a partial view. A requirement
+  whose source cannot be resolved still displays its local target, with an
+  ellipsis for hidden requirements. The first diagram’s explicit label text
+  overrides local shape names and captions requirement and association edges.
+  Prefixed references resolve against namespace declarations in scope.
+  Equivalent local references identify one service member.
+- §§8.2.1–8.2.2 and 8.2.11–8.2.12. The horizontal grid follows Figure 8-5.
+  Allowed values occupy a separate aligned row when present. Double lines
+  divide input, output and annotation areas and separate headers from rules.
+  The upper-left cell shows the hit policy and optional collect operator.
+  Rule numbers start at one. Defaults are underlined.
+- §10.2.1. A decision or business knowledge model with logic links from its
+  shape to the adjoining name box and expression. A diagram override changes
+  the shape label while the logic box retains the artifact name.
+
 ## Checks and boundaries
 
 [View tests](../../apps/boxic_dmn/test/view_test.exs) check labels, escaping,
-connections, membership, table headings, defaults and annotations. The
+connections, membership, table headings, domains, collect symbols, defaults,
+logic links and annotations. The
 [composition matrix](../../apps/boxic_dmn/test/boxed_matrix_test.exs)
 checks 84 nested combinations. The [document check](../../scripts/check_level3_documents.exs)
 compares all 160 converted property trees and exercises HTML generation.
 
 Layout is generated using the first diagram's label overrides. Original
 geometry, diagrams in other documents and multiple authored layouts are
-outside this view. The checks exercise examples of each mechanism. They
+outside this view. The renderer uses the permitted horizontal layout for
+all tables, including ones with a different preferred orientation (§8.3.1). The checks exercise examples of each mechanism. They
 do not establish that every valid attribute combination has a correct
 visual representation. The mapping is independent of the normalized
 [executable writer's limits](../../apps/boxic_dmn/CONSTRUCT_CAPABILITY_LEDGER.md).
