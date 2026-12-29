@@ -150,4 +150,48 @@ defmodule Boxic.DMN.DocumentTableCoverageTest do
     assert :ok = validate(inputs, [["&lt;= 0"], ["&gt;= 0"]])
     assert :ok = validate([{"x", "f()"}], [["-"]], default: true)
   end
+
+  test "date partitions use actual calendar days including leap days and adjacent endpoints" do
+    inputs = [{"x", ~s|[@"2024-01-01"..@"2024-12-31"]|}]
+    before_march = ~s|&lt; @"2024-03-01"|
+    from_march = ~s|&gt;= @"2024-03-01"|
+
+    assert {:error, [%{code: :default_on_complete_table}]} =
+             validate(inputs, [[before_march], [from_march]], default: true)
+
+    assert :ok = validate(inputs, [[~s|&lt;= @"2024-02-28"|], [from_march]], default: true)
+
+    assert {:error, [%{code: :overlapping_unique_rules}]} =
+             validate(inputs, [[before_march], [~s|&gt; @"2024-02-28"|]])
+
+    assert :ok = validate(inputs, [[before_march], [~s|&gt; @"2024-02-29"|]])
+  end
+
+  test "minimum and maximum FEEL date endpoints have no adjacent day beyond the domain" do
+    inputs = [{"x", ~s|[@"-999999999-01-01"..@"999999999-12-31"]|}]
+
+    assert {:error, [%{code: :default_on_complete_table}]} =
+             validate(inputs, [[~s|&lt; @"0001-01-01"|], [~s|&gt;= @"0001-01-01"|]],
+               default: true
+             )
+  end
+
+  test "ordered string domains preserve prefix gaps, empty strings and Unicode" do
+    inputs = [{"x", ~s|["".."🐎"]|}]
+
+    assert {:error, [%{code: :default_on_complete_table}]} =
+             validate(inputs, [[~s|&lt;= "a"|], [~S|&gt;= "a\u0000"|]], default: true)
+
+    assert :ok = validate(inputs, [[~s|&lt;= "a"|], [~s|&gt;= "aa"|]], default: true)
+
+    assert {:error, [%{code: :overlapping_unique_rules}]} =
+             validate(inputs, [[~s|&gt; "a"|], [~s|&lt; "aa"|]])
+
+    assert :ok = validate(inputs, [[~s|&gt; "🐎"|], [~s|&gt; "a"|]])
+  end
+
+  test "a Boolean order has no values between false and true" do
+    assert {:error, [%{code: :default_on_complete_table}]} =
+             validate([{"x", "&gt;= false"}], [["false"], ["true"]], default: true)
+  end
 end

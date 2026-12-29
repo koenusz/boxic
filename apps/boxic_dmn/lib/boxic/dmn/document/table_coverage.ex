@@ -142,27 +142,61 @@ defmodule Boxic.DMN.Document.TableCoverage do
       literals?(domain) ->
         for {:eq, [v]} <- bounds, do: v
 
-      Enum.all?(bounds, fn {op, xs} -> op != :neq and Enum.all?(xs, &is_struct(&1, Decimal)) end) ->
-        endpoints =
-          for %{bounds: tests} <- [domain | column],
-              {_, values} <- tests,
-              %Decimal{} = value <- values,
-              do: value
-
-        numeric_cells(endpoints)
+      Enum.any?(bounds, fn {op, _} -> op == :neq end) ->
+        []
 
       true ->
-        []
+        domain_types = for {_, values} <- bounds, value <- values, do: ordered_type(value)
+
+        case Enum.uniq(domain_types) do
+          [type] when not is_nil(type) ->
+            points =
+              for %{bounds: tests} <- [domain | column],
+                  {_, values} <- tests,
+                  value <- values,
+                  ordered_type(value) == type,
+                  do: value
+
+            if length(points) <= @max_work, do: cells(type, Enum.uniq(points)), else: []
+
+          _ ->
+            []
+        end
     end
   end
 
   defp representatives(_, _), do: []
 
+  defp ordered_type(%Decimal{}), do: :number
+  defp ordered_type(%Date{}), do: :date
+  defp ordered_type(value) when is_binary(value), do: :string
+  defp ordered_type(value) when is_boolean(value), do: :boolean
+  defp ordered_type(_), do: nil
+
+  # For a discrete order, its minimum and each boundary and successor
+  # witness every nonempty cell, including gaps only one day wide.
+  defp cells(:boolean, _), do: [false, true]
+
+  defp cells(:date, points) do
+    successors =
+      for day <- points,
+          Date.compare(day, Date.new!(999_999_999, 12, 31)) == :lt,
+          do: Date.add(day, 1)
+
+    Enum.uniq([Date.new!(-999_999_999, 1, 1) | points ++ successors])
+  end
+
+  # §10.3.2.3.2 includes U+0000. Appending it gives the least string
+  # strictly greater than a given string in FEEL code point order.
+  defp cells(:string, points) do
+    Enum.uniq(["" | points ++ Enum.map(points, &(&1 <> <<0>>))])
+  end
+
   # A literal comparison is constant on each open interval between endpoints.
   # Check the endpoints independently for strict/inclusive edges. If decimal
   # rounding erases a gap, abandon the proof instead of asserting coverage.
-  defp numeric_cells(points) do
-    if length(points) <= @max_work and Enum.all?(points, &(&1.exp in -1000..1000)) do
+  defp cells(:number, points) do
+    if Enum.all?(points, &(&1.exp in -1000..1000)) do
       FEEL.Numeric.run(fn ->
         sorted = Enum.sort(points, Decimal) |> Enum.dedup_by(&Decimal.normalize/1)
         low = hd(sorted)
