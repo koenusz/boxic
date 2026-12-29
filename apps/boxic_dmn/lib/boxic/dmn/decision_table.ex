@@ -105,23 +105,13 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   defp aggregate_collect(aggregation, results, _dialect) when aggregation in ~w(MIN MAX) do
-    if Enum.all?(results, &match?(%Decimal{}, &1)) do
-      chooser =
-        case aggregation do
-          "MIN" ->
-            fn value, current ->
-              if Decimal.compare(value, current) == :lt, do: value, else: current
-            end
+    case Boxic.FEEL.Builtins.invoke(String.downcase(aggregation), [results]) do
+      {:ok, nil} ->
+        Boxic.FEEL.Diagnostics.report(:type_error, :decision_table)
+        {:ok, nil}
 
-          "MAX" ->
-            fn value, current ->
-              if Decimal.compare(value, current) == :gt, do: value, else: current
-            end
-        end
-
-      {:ok, Enum.reduce(results, chooser)}
-    else
-      {:error, :collect_aggregation_requires_numbers}
+      result ->
+        result
     end
   end
 
@@ -177,12 +167,18 @@ defmodule Boxic.DMN.DecisionTable do
 
   defp evaluate_table_inputs(inputs, context) do
     Enum.reduce_while(inputs, {:ok, []}, fn input, {:ok, values} ->
-      case Boxic.FEEL.evaluate(input.expression, context) do
-        {:ok, value} -> {:cont, {:ok, values ++ [{value, input.allowed_values}]}}
+      with {:ok, value} <- Boxic.FEEL.evaluate(input.expression, context),
+           {:ok, allowed} <- input_allowed(input.allowed_values, value, context) do
+        {:cont, {:ok, values ++ [{value, allowed}]}}
+      else
         {:error, _reason} = error -> {:halt, error}
       end
     end)
   end
+
+  # Check each declared domain only once, before testing individual rules.
+  defp input_allowed(nil, _, _), do: {:ok, :unrestricted}
+  defp input_allowed(domain, value, context), do: evaluate_unary_tests(domain, value, context)
 
   defp matching_rules(rules, input_values, context) do
     Enum.reduce_while(rules, {:ok, []}, fn rule, {:ok, matches} ->
@@ -206,11 +202,11 @@ defmodule Boxic.DMN.DecisionTable do
   end
 
   # §10.3.2.10 gives the dash in a table its own semantics.
-  defp matches_entry("-", value, nil, _),
-    do: {:ok, Semantics.legacy_profile?() or not is_nil(value)}
+  defp matches_entry(_, _, false, _), do: {:ok, false}
+  defp matches_entry("-", _, true, _), do: {:ok, true}
 
-  defp matches_entry("-", value, domain, context),
-    do: evaluate_unary_tests(domain, value, context)
+  defp matches_entry("-", value, :unrestricted, _),
+    do: {:ok, Semantics.legacy_profile?() or not is_nil(value)}
 
   defp matches_entry(test, value, _, context), do: evaluate_unary_tests(test, value, context)
 

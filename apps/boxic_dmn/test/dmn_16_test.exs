@@ -111,6 +111,55 @@ defmodule Boxic.DMN16Test do
     end
   end
 
+  test "an explicit input entry cannot bypass its declared input domain" do
+    model =
+      load!(
+        boxed_decision("""
+          <decisionTable>
+            <input><inputExpression><text>5</text></inputExpression><inputValues><text>[1..4]</text></inputValues></input>
+            <output><defaultOutputEntry><text>2</text></defaultOutputEntry></output>
+            <rule><inputEntry><text>5</text></inputEntry><outputEntry><text>1</text></outputEntry></rule>
+          </decisionTable>
+        """)
+      )
+
+    assert {:ok, result} = Boxic.DMN.evaluate(model, "Result")
+    assert Decimal.equal?(result, 2)
+  end
+
+  test "compound output names are required and distinct even when no rule matches" do
+    for extra <- ["", ~s|label="B"|, ~s|name="A"|] do
+      xml =
+        document(
+          boxed_decision("""
+            <decisionTable><output name="A"/><output #{extra}/>
+              <rule><outputEntry><text>1</text></outputEntry><outputEntry><text>2</text></outputEntry></rule>
+            </decisionTable>
+          """),
+          ""
+        )
+
+      assert {:error, errors} = Boxic.DMN.load_xml(xml)
+      assert Enum.any?(errors, &(&1.code in [:missing_attribute, :duplicate_local_name]))
+    end
+  end
+
+  test "collect extrema use the ordering of FEEL min and max" do
+    for {op, expected} <- [{"MIN", ~D[2020-01-01]}, {"MAX", ~D[2021-01-01]}] do
+      model =
+        load!(
+          boxed_decision("""
+            <decisionTable hitPolicy="COLLECT" aggregation="#{op}"><output/>
+              <rule><outputEntry><text>date("2021-01-01")</text></outputEntry></rule>
+              <rule><outputEntry><text>date("2020-01-01")</text></outputEntry></rule>
+            </decisionTable>
+          """)
+        )
+
+      assert {:ok, ^expected} = Boxic.DMN.evaluate(model, "Result")
+    end
+  end
+
   defp load!(body, definitions_attributes \\ "") do
     assert {:ok, model} = Boxic.DMN.load_xml(document(body, definitions_attributes))
     model

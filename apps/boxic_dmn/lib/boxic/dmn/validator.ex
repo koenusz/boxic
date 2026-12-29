@@ -362,6 +362,7 @@ defmodule Boxic.DMN.Validator do
       end)
 
     policy_errors = validate_hit_policy(table, decision_id)
+    output_errors = validate_output_names(table.outputs, decision_id)
 
     annotation_errors =
       for {label, i} <- Enum.with_index(table.annotations),
@@ -375,8 +376,20 @@ defmodule Boxic.DMN.Validator do
 
     errors ++
       rule_errors ++
+      output_errors ++
       missing_texts(table, decision_id) ++ policy_errors ++ annotation_errors ++ excess
   end
+
+  defp validate_output_names([_, _ | _] = outputs, id) do
+    missing =
+      for {output, index} <- Enum.with_index(outputs),
+          String.trim(output.name || "") == "",
+          do: {:missing_attribute, {:output, id, index}, :name}
+
+    missing ++ distinct(outputs, {:outputs, id})
+  end
+
+  defp validate_output_names(_, _), do: []
 
   @doc false
   # An input expression, input entry, or output entry with an empty or missing <text> leaves
