@@ -1,6 +1,6 @@
 defmodule Boxic.DMN.Document.Checks do
   @moduledoc false
-  alias Boxic.DMN.{Compatibility, Diagnostic, Document, RequirementGraph}
+  alias Boxic.DMN.{Diagnostic, Document, RequirementGraph}
   alias Boxic.DMN.XML.Element
   import Boxic.DMN.XML.Nodes
 
@@ -427,128 +427,29 @@ defmodule Boxic.DMN.Document.Checks do
       coverage_checks(all(node, "input"), outputs, rules, hit, language, path)
   end
 
-  # Table 46 makes a dash cover the declared domain. Without a domain,
-  # null can still take the default. Never execute user logic during validation.
   defp coverage_checks(inputs, outputs, rules, hit, language, path) do
-    width = length(inputs)
-
-    universal =
-      Enum.count(rules, fn rule ->
-        entries = all(rule, "inputEntry")
-
-        length(entries) == width and
-          Enum.all?(entries, &(String.trim(text(&1)) == "-" and feel?(&1, language)))
-      end)
+    default = Enum.any?(outputs, &one(&1, "defaultOutputEntry"))
+    unique = hit == "UNIQUE" and length(rules) > 1
 
     {complete, overlap} =
-      if universal > 0 and Enum.all?(inputs, &covered_input?(&1, language)) do
-        {true, universal > 1}
-      else
-        {false, false}
-      end
-
-    default = Enum.any?(outputs, &one(&1, "defaultOutputEntry"))
-
-    {finite_complete, finite_overlap} =
-      if (default and not complete) or (hit == "UNIQUE" and not overlap and length(rules) > 1) do
-        finite_coverage(inputs, rules, language)
-      else
-        {false, false}
-      end
+      if default or unique,
+        do: Document.TableCoverage.analyze(inputs, rules, language),
+        else: {false, false}
 
     require_rule(
-      not (default and (complete or finite_complete)),
+      not (default and complete),
       path,
       :default_on_complete_table,
       "10.3.2.10",
       "Remove the default output from a complete decision table."
     ) ++
       require_rule(
-        hit != "UNIQUE" or not (overlap or finite_overlap),
+        not (unique and overlap),
         path,
         :overlapping_unique_rules,
         "8.2.11",
         "Remove overlapping rules from the UNIQUE table."
       )
-  end
-
-  # Bound the Cartesian product. Unsupported rows cannot contribute to a
-  # proof of coverage, but other rows may still prove overlap or completeness.
-  defp finite_coverage(inputs, rules, language) do
-    domains = Enum.map(inputs, &literal_values(one(&1, "inputValues"), language))
-
-    size =
-      Enum.reduce_while(domains, 1, fn domain, n ->
-        if domain == [] or n * length(domain) > 1024,
-          do: {:halt, 0},
-          else: {:cont, n * length(domain)}
-      end)
-
-    if size == 0 do
-      {false, false}
-    else
-      rows =
-        for rule <- rules,
-            entries = all(rule, "inputEntry"),
-            length(entries) == length(inputs) do
-          Enum.map(entries, fn entry ->
-            if String.trim(text(entry)) == "-" and feel?(entry, language),
-              do: :any,
-              else: literal_values(entry, language)
-          end)
-        end
-
-      coverage(domains, rows)
-    end
-  end
-
-  defp coverage([], rows), do: {rows != [], length(rows) > 1}
-
-  defp coverage([domain | rest], rows) do
-    Enum.reduce(domain, {true, false}, fn value, {complete, overlap} ->
-      hits =
-        for [entry | tail] <- rows,
-            entry == :any or Enum.any?(entry, &Boxic.FEEL.Semantics.equal?(&1, value)),
-            do: tail
-
-      {covered, multiple} = coverage(rest, hits)
-      {complete and covered, overlap or multiple}
-    end)
-  end
-
-  defp literal_values(nil, _), do: []
-
-  defp literal_values(node, language) do
-    with true <- feel?(node, language),
-         {:ok, {:list, values}} <- Boxic.FEEL.parse("[" <> text(node) <> "]") do
-      Enum.reduce_while(values, [], fn
-        {:literal, value}, acc -> {:cont, [value | acc]}
-        {:unary, :negate, {:literal, %Decimal{} = n}}, acc -> {:cont, [Decimal.negate(n) | acc]}
-        _, _ -> {:halt, []}
-      end)
-    else
-      _ -> []
-    end
-  end
-
-  defp covered_input?(input, language) do
-    case one(input, "inputValues") do
-      nil ->
-        expr = one(input, "inputExpression")
-
-        feel?(expr, language) and
-          match?({:ok, {:literal, value}} when not is_nil(value), Boxic.FEEL.parse(text(expr)))
-
-      domain ->
-        feel?(domain, language) and String.trim(text(domain)) != ""
-    end
-  end
-
-  defp feel?(node, language) do
-    match?(
-      {:ok, _},
-      Compatibility.expression_language(:dmn_1_6, language, attr(node, "expressionLanguage"))
-    )
   end
 
   defp rule_widths(node, rules, path) do

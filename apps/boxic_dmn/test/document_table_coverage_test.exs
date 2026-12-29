@@ -79,4 +79,75 @@ defmodule Boxic.DMN.DocumentTableCoverageTest do
     assert :ok = validate([{"x", "1, 1 / 0"}], [["1"]], default: true)
     assert :ok = validate([{"x", "1, 2"}], [["1"], ["f()"]], default: true)
   end
+
+  test "open and closed interval boundaries separate completeness, gaps and overlap" do
+    inputs = [{"x", "[-5..10]"}]
+    adjacent = [["[-5..0)"], ["[0..10]"]]
+    assert :ok = validate(inputs, adjacent)
+
+    assert {:error, [%{code: :default_on_complete_table}]} =
+             validate(inputs, adjacent, default: true)
+
+    assert {:error, [%{code: :overlapping_unique_rules}]} =
+             validate(inputs, [["&lt;= 0"], ["&gt;= 0"]])
+
+    assert :ok = validate(inputs, [["&lt; 0"], ["&gt; 0"]], default: true)
+    assert :ok = validate(inputs, [["&lt; 2"], ["&gt; 2.00001"]], default: true)
+
+    assert {:error, [%{code: :overlapping_unique_rules}]} =
+             validate(inputs, [["&lt; 2.00001"], ["&gt; 2"]])
+  end
+
+  test "restrict comparisons to the declared domain and negate the entire entry" do
+    inputs = [{"x", "&gt;= 0"}, {"y", ~s|"a,b", "c"|}]
+    rows = [["not(&lt; 0, &gt; 1)", "-"], ["&gt; 1", ~s|not("a,b")|], ["&gt; 1", ~s|"a,b"|]]
+    assert :ok = validate(inputs, rows)
+    assert {:error, [%{code: :default_on_complete_table}]} = validate(inputs, rows, default: true)
+    assert :ok = validate(inputs, tl(rows), default: true)
+    assert :ok = validate([{"x", "[1..3]"}], [["&lt; 1"], ["&lt; 2"]], default: true)
+  end
+
+  test "incomparable or null tests do not become matches through negation" do
+    input = [{"x", "null, 1, 2"}]
+    assert :ok = validate(input, [["not(&lt; 2)"], ["1"]], default: true)
+
+    assert {:error, [%{code: :default_on_complete_table}]} =
+             validate(input, [["not(&lt; 2)"], ["1, null"]], default: true)
+
+    assert :ok = validate(input, [[~s|not(&gt; "x")|], ["1"]], default: true)
+  end
+
+  test "dynamic operands and decimal gaps without a safe midpoint do not prove coverage" do
+    assert :ok = validate([{"x", "[1..5]"}], [["&lt; f()"], ["&gt;= f()"]], default: true)
+    assert :ok = validate([{"x", "[1..5]"}], [["not(&lt; f())"], ["-"]])
+
+    assert :ok =
+             validate(
+               [{"x", "[1..2]"}],
+               [["&lt;= 1"], ["&gt;= 1.000000000000000000000000000000001"]],
+               default: true
+             )
+
+    assert :ok = validate([{"x", "1, 2"}], [["not(1, account)"], ["2"]])
+  end
+
+  test "a large product is left undecided instead of checking only a prefix" do
+    values = Enum.join(1..32, ", ")
+    rows = [["&gt; 0", "&gt; 0"]]
+
+    assert {:error, [%{code: :default_on_complete_table}]} =
+             validate([{"x", values}, {"y", values}], rows, default: true)
+
+    assert :ok = validate([{"x", values}, {"y", values <> ", 0"}], rows, default: true)
+  end
+
+  test "disconnected domains and alternate brackets keep excluded points out of the proof" do
+    inputs = [{"x", "(-5..-1), [1..3["}]
+
+    assert {:error, [%{code: :default_on_complete_table}]} =
+             validate(inputs, [["&lt; -1"], ["&gt;= 1"]], default: true)
+
+    assert :ok = validate(inputs, [["&lt;= 0"], ["&gt;= 0"]])
+    assert :ok = validate([{"x", "f()"}], [["-"]], default: true)
+  end
 end
