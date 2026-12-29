@@ -28,7 +28,7 @@ defmodule Boxic.FEEL.Time do
           zone: zone()
         }
 
-  @time_pattern ~r/^(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}(?:\.\d+)?)(?<zone>Z|[+-]\d{2}:\d{2}(?::\d{2})?|@[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)*)?$/
+  @time_pattern ~r/^(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2}(?:\.\d+)?)(?<zone>[Zz]|[+-]\d{2}:\d{2}(?::\d{2})?|@[A-Za-z_]+(?:\/[A-Za-z0-9_+.-]+)*)?$/
 
   @doc """
   Creates a validated FEEL time.
@@ -81,7 +81,9 @@ defmodule Boxic.FEEL.Time do
   @spec with_zone(t(), String.t()) :: {:ok, t()} | :error
   def with_zone(%__MODULE__{zone: :floating} = time, zone) when is_binary(zone) do
     zone_text =
-      if zone == "Z" or String.starts_with?(zone, ["+", "-", "@"]), do: zone, else: "@" <> zone
+      if zone in ["Z", "z"] or String.starts_with?(zone, ["+", "-", "@"]),
+        do: zone,
+        else: "@" <> zone
 
     case parse_zone(zone_text) do
       {:ok, parsed} when parsed != :floating -> new(time.hour, time.minute, time.second, parsed)
@@ -200,10 +202,16 @@ defmodule Boxic.FEEL.Time do
   defp comparison_seconds(%__MODULE__{zone: {:offset, offset}} = value),
     do: {:ok, Decimal.sub(local_seconds(value), Decimal.new(offset))}
 
+  # Table 73 equates a Z time with an Etc/UTC time. These names have
+  # a constant UTC offset even in the absence of a calendar date.
+  defp comparison_seconds(%__MODULE__{zone: {:iana, zone}} = value)
+       when zone in ["Etc/UTC", "Etc/GMT", "UTC", "GMT"],
+       do: {:ok, local_seconds(value)}
+
   defp comparison_seconds(_value), do: :error
 
   defp parse_zone(value) when value in [nil, ""], do: {:ok, :floating}
-  defp parse_zone("Z"), do: {:ok, {:offset, 0}}
+  defp parse_zone(z) when z in ["Z", "z"], do: {:ok, {:offset, 0}}
 
   defp parse_zone("@" <> name) do
     if iana_zone?(name), do: {:ok, {:iana, name}}, else: :error

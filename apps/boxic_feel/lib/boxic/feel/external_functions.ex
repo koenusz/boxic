@@ -164,7 +164,7 @@ defmodule Boxic.FEEL.ExternalFunctions do
     with {:ok, entry} <- fetch_entry(entries, name),
          :ok <- reject_named_arguments(args),
          {:ok, converted} <- convert(fn -> convert_arguments(args, entry.parameters) end),
-         {:ok, result} <- call(entry.callable, converted),
+         {:ok, result} <- call(entry.callable, Boxic.FEEL.OrderedContext.public(converted)),
          {:ok, result} <- convert(fn -> from_elixir(result, entry.returns) end) do
       {:ok, result}
     end

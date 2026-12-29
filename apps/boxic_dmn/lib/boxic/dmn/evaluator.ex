@@ -17,7 +17,7 @@ defmodule Boxic.DMN.Evaluator do
   alias Boxic.DMN.Model.Variable
   alias Boxic.DMN.{Imports, Validator}
   alias Boxic.DMN.DecisionTable, as: DecisionTableEvaluator
-  alias Boxic.FEEL.{Diagnostics, ExternalFunctions}
+  alias Boxic.FEEL.{Diagnostics, ExternalFunctions, Names, OrderedContext, Types}
 
   @singleton_unwrap_types [
     "string",
@@ -243,22 +243,20 @@ defmodule Boxic.DMN.Evaluator do
     do: evaluate_invocation(invocation, context, model)
 
   defp eval_box(%FunctionDefinition{} = function, context, model) do
-    callable =
-      {:external_function,
-       fn args ->
-         names = Enum.map(function.parameters, & &1.name)
+    invoke = fn args ->
+      names = Enum.map(function.parameters, & &1.name)
 
-         with {:ok, values} <- normalize_service_args(args, names),
-              {:ok, values} <- coerce_parameter_values(values, function.parameters, model) do
-           evaluate_expression(
-             function.body,
-             Map.merge(context, Map.new(Enum.zip(names, values))),
-             model
-           )
-         end
-       end}
+      with {:ok, values} <- normalize_service_args(args, names),
+           {:ok, values} <- coerce_parameter_values(values, function.parameters, model) do
+        evaluate_expression(
+          function.body,
+          Map.merge(context, Map.new(Enum.zip(names, values))),
+          model
+        )
+      end
+    end
 
-    {:ok, callable}
+    {:ok, boxed_function(function.parameters, function.body, model, context, invoke)}
   end
 
   defp eval_box(%Relation{} = relation, context, model) do
@@ -379,7 +377,7 @@ defmodule Boxic.DMN.Evaluator do
   defp evaluate_context(%ContextExpression{entries: entries}, outer_context, model) do
     case Boxic.DMN.ContextOrder.order(entries, outer_context) do
       {:ok, ordered} ->
-        evaluate_entries(ordered, outer_context, model)
+        evaluate_entries(ordered, outer_context, model, entries)
 
       :cycle ->
         Diagnostics.report(:cyclic_context, :context)
@@ -387,7 +385,7 @@ defmodule Boxic.DMN.Evaluator do
     end
   end
 
-  defp evaluate_entries(entries, outer_context, model) do
+  defp evaluate_entries(entries, outer_context, model, original) do
     entries
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, %{}, outer_context}, fn {entry, index}, {:ok, result, scope} ->
@@ -415,9 +413,14 @@ defmodule Boxic.DMN.Evaluator do
       end
     end)
     |> case do
-      {:ok, result, _scope} -> {:ok, result}
-      {:result, value} -> {:ok, value}
-      error -> error
+      {:ok, result, _scope} ->
+        {:ok, OrderedContext.ordered(result, Enum.map(original, & &1.variable.name))}
+
+      {:result, value} ->
+        {:ok, value}
+
+      error ->
+        error
     end
   end
 
@@ -466,18 +469,12 @@ defmodule Boxic.DMN.Evaluator do
       {:ok, %BusinessKnowledgeModel{} = bkm} ->
         {scope, local} = reference_scope(model, id, context)
 
-        callable =
-          {:external_function, fn args -> invoke_bkm_from_feel(scope, bkm, local, args) end}
-
+        callable = bkm_function(scope, bkm, local)
         {:ok, bind_reference_value(context, bkm, callable, id, model), memo}
 
       {:ok, %DecisionService{} = service} ->
         {scope, local} = reference_scope(model, id, context)
-
-        callable =
-          {:external_function,
-           fn args -> invoke_decision_service(scope, service, local, args) end}
-
+        callable = service_function(scope, service, local)
         {:ok, bind_reference_value(context, service, callable, id, model), memo}
 
       {:error, _reason} = error ->
@@ -685,19 +682,96 @@ defmodule Boxic.DMN.Evaluator do
 
   defp evaluate_bkm_invocation(invocation, bkm, context, caller, callee) do
     with {:ok, bindings} <- evaluate_bindings(invocation.bindings, context, caller),
-         :ok <- validate_bkm_arguments(bkm, bindings),
-         values = Enum.map(bkm.parameters, &Map.get(bindings, &1.name)),
+         {:ok, values} <- bkm_arguments(bkm, bindings),
          {:ok, result} <- invoke_bkm_from_feel(callee, bkm, context, values) do
       coerce_result(result, invocation.type_ref, caller)
+    end
+  end
+
+  # Unlike opaque host callbacks, boxed functions participate in the same
+  # signature checks (including arity and variance) as textual FEEL closures.
+  defp boxed_function(parameters, body, model, context, invoke) do
+    closure = with_types(context, model)
+
+    %Boxic.FEEL.Function{
+      params: Enum.map(parameters, &{&1.name, &1.type_ref}),
+      body: Boxic.DMN.ContextOrder.function_body(parameters, body, closure),
+      closure: closure,
+      implementation: invoke
+    }
+  end
+
+  defp bkm_function(model, bkm, context) do
+    invoke = fn args -> invoke_bkm_from_feel(model, bkm, context, args) end
+    fun = boxed_function(bkm.parameters, bkm.expression, model, context, invoke)
+    %{fun | body: result_type(model, bkm.variable, fun.body)}
+  end
+
+  defp result_type(model, %Variable{type_ref: type}, fallback) when is_binary(type) do
+    case signature(model, type) do
+      {_, %{output_type_ref: nil}} -> fallback
+      {scope, signature} -> Types.declared(signature.output_type_ref, with_types(%{}, scope))
+      nil -> Types.declared(type, with_types(%{}, model))
+    end
+  end
+
+  defp result_type(_, _, fallback), do: fallback
+
+  defp service_function(model, service, context) do
+    inputs = service.input_data ++ service.input_decisions
+    params = service_fields(model, inputs)
+
+    scope = Map.merge(context, Map.new(params))
+    private = service_outputs(model, service.encapsulated_decisions, scope)
+    outputs = service_outputs(model, service.output_decisions, Map.merge(scope, Map.new(private)))
+
+    result =
+      case outputs do
+        [{_, type}] -> type
+        _ -> {:context, outputs}
+      end
+
+    body = {:context, private ++ [{nil, result}]}
+
+    %Boxic.FEEL.Function{
+      params: params,
+      body: result_type(model, service.variable, body),
+      closure: with_types(context, model),
+      implementation: fn args -> invoke_decision_service(model, service, context, args) end
+    }
+  end
+
+  # An untyped output decision still has a body. Project it in the parameter
+  # scope, as a service can itself be passed to a typed higher-order function.
+  defp service_outputs(model, references, context) do
+    for ref <- references,
+        node = model.decisions[Imports.reference_key(model, ref)] do
+      scope = Imports.scope(model, ref)
+      type = node.variable && node.variable.type_ref
+
+      result =
+        if type,
+          do: Types.declared(type, with_types(%{}, scope)),
+          else: Boxic.DMN.ContextOrder.function_body([], node.expression, context)
+
+      {Imports.name(model, ref, node.name), result}
+    end
+  end
+
+  defp service_fields(model, references) do
+    for ref <- references,
+        key = Imports.reference_key(model, ref),
+        node = model.input_data[key] || model.decisions[key] do
+      type = node.variable && node.variable.type_ref
+      scope = Imports.scope(model, ref)
+      {Imports.name(model, ref, node.name), Types.declared(type, with_types(%{}, scope))}
     end
   end
 
   defp invoke_bkm_from_feel(model, bkm, outer_context, args) do
     names = Enum.map(bkm.parameters, & &1.name)
 
-    self_callable =
-      {:external_function,
-       fn recursive_args -> invoke_bkm_from_feel(model, bkm, outer_context, recursive_args) end}
+    self_callable = bkm_function(model, bkm, outer_context)
 
     with {:ok, values} <- normalize_service_args(args, names),
          {:ok, values} <- coerce_parameter_values(values, bkm.parameters, model),
@@ -728,15 +802,14 @@ defmodule Boxic.DMN.Evaluator do
     end)
   end
 
-  defp validate_bkm_arguments(bkm, bindings) do
-    expected = Enum.map(bkm.parameters, & &1.name) |> MapSet.new()
-    actual = Map.keys(bindings) |> MapSet.new()
+  defp bkm_arguments(bkm, bindings) do
+    names = Enum.map(bkm.parameters, & &1.name)
+    args = Enum.map(bindings, fn {name, value} -> {:named_arg, name, value} end)
 
-    if MapSet.subset?(actual, expected) and (map_size(bindings) > 0 or bkm.parameters == []),
-      do: :ok,
-      else:
-        {:error,
-         {:bkm_argument_mismatch, bkm.name, MapSet.to_list(expected), MapSet.to_list(actual)}}
+    case normalize_service_args(args, names) do
+      {:ok, values} -> {:ok, values}
+      {:error, _} -> {:error, {:bkm_argument_mismatch, bkm.name, names, Map.keys(bindings)}}
+    end
   end
 
   defp find_bkm(model, name), do: find_node(model, model.bkms, name, :bkm_not_found)
@@ -748,7 +821,7 @@ defmodule Boxic.DMN.Evaluator do
       result =
         case outputs do
           [{_name, value}] -> value
-          values -> Map.new(values)
+          values -> OrderedContext.ordered(Map.new(values), Enum.map(values, &elem(&1, 0)))
         end
 
       coerce_invocable_result(result, service.variable, model)
@@ -959,9 +1032,15 @@ defmodule Boxic.DMN.Evaluator do
   defp coerce_type(value, "Any", _model), do: {:ok, value}
 
   defp coerce_type(value, type, {model, origin}) do
-    case Imports.item(model, type) do
-      nil -> {:error, {:type_error, type}}
-      {scope, definition} -> coerce_item_definition(value, definition, {scope, origin})
+    case Names.primitive_name(type) do
+      ^type ->
+        case Imports.item(model, type) do
+          nil -> {:error, {:type_error, type}}
+          {scope, definition} -> coerce_item_definition(value, definition, {scope, origin})
+        end
+
+      canonical ->
+        coerce_type(value, canonical, {model, origin})
     end
   end
 
@@ -1093,11 +1172,12 @@ defmodule Boxic.DMN.Evaluator do
 
   defp normalize_service_args(args, names) do
     if args != [] and Enum.all?(args, &match?({:named_arg, _, _}, &1)) do
-      values = Map.new(args, fn {:named_arg, name, value} -> {name, value} end)
+      keys = Enum.map(names, &Names.key/1)
+      values = Map.new(args, fn {:named_arg, name, value} -> {Names.key(name), value} end)
 
-      if map_size(values) == length(args) and Map.keys(values) -- names == [],
-        do: {:ok, Enum.map(names, &Map.get(values, &1))},
-        else: {:error, {:decision_service_argument_mismatch, names, Map.keys(values)}}
+      if map_size(values) == length(args) and Map.keys(values) -- keys == [],
+        do: {:ok, Enum.map(keys, &Map.get(values, &1))},
+        else: {:error, {:decision_service_argument_mismatch, names, Enum.map(args, &elem(&1, 1))}}
     else
       if length(args) == length(names),
         do: {:ok, args},
@@ -1131,13 +1211,14 @@ defmodule Boxic.DMN.Evaluator do
   defp find_node(model, index, name, error) do
     matches =
       Enum.filter(index, fn {id, node} ->
-        id == name or (is_binary(node.name) and Imports.name(model, id, node.name) == name)
+        id == name or
+          (is_binary(node.name) and Names.equal?(Imports.name(model, id, node.name), name))
       end)
 
     # Public evaluation selects by name. XML ID is a fallback. Requirement
     # references continue to resolve by ID directly in the model indexes.
     rank = fn {id, node} ->
-      {Imports.name(model, id, node.name) != name, Imports.precedence(model, id)}
+      {not Names.equal?(Imports.name(model, id, node.name), name), Imports.precedence(model, id)}
     end
 
     case Enum.min_by(matches, rank, fn -> nil end) do

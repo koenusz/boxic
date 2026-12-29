@@ -2,6 +2,38 @@ defmodule Boxic.FEEL.Names do
   @moduledoc false
   alias Boxic.FEEL.Tokenizer
 
+  # §10.3.1.4 compares token sequences, ignoring whitespace between
+  # tokens but preserving case and the contents of string literals.
+  def key(name) when is_binary(name) do
+    case Tokenizer.name_tokens(name) do
+      {:ok, tokens} -> tokens
+      _ -> String.trim(name)
+    end
+  end
+
+  def key(name), do: name
+
+  def equal?(name, name), do: true
+  def equal?(left, right), do: key(left) == key(right)
+
+  # Normalize only the multi-word primitive names. User-defined types
+  # retain their original spelling for namespace lookup and diagnostics.
+  def primitive_name(name) do
+    case key(name) do
+      [{:identifier, "date"}, :and, {:identifier, "time"}] ->
+        "date and time"
+
+      [{:identifier, "days"}, :and, {:identifier, "time"}, {:identifier, "duration"}] ->
+        "days and time duration"
+
+      [{:identifier, "years"}, :and, {:identifier, "months"}, {:identifier, "duration"}] ->
+        "years and months duration"
+
+      _ ->
+        name
+    end
+  end
+
   # Match tokens, never source text. Strings and comments are opaque and
   # punctuation outside a name stops matching (§10.3.1.4–6).
   def resolve(tokens, context) do

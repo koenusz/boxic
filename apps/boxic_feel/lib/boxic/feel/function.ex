@@ -3,11 +3,14 @@ defmodule Boxic.FEEL.Function do
   FEEL user-defined function closure.
   """
 
-  defstruct [:params, :body, :closure]
+  # For boxed functions, body is a projection for type inspection. The
+  # implementation evaluates the original DMN nodes in the declaring model.
+  defstruct [:params, :body, :closure, :implementation]
 
   @type t :: %__MODULE__{
-          params: [{String.t(), String.t() | nil}],
+          params: [{String.t(), String.t() | {:declared, term()} | nil}],
           body: term(),
-          closure: map()
+          closure: map(),
+          implementation: (list() -> {:ok, term()} | {:error, term()}) | nil
         }
 end

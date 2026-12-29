@@ -16,7 +16,13 @@ defmodule ViewCheck do
     File.mkdir!(dir)
 
     try do
-      {:ok, page} = Boxic.DMN.View.html(model())
+      imported = """
+      <definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/" namespace="urn:partner" name="Partner">
+        <decision name="Foreign price" id="p"><variable name="Foreign price"/></decision>
+      </definitions>
+      """
+
+      {:ok, page} = Boxic.DMN.View.html(model(), imports: %{"urn:partner" => imported})
       path = Path.join(dir, "view.html")
       # Chrome enforces a minimum outer window width. Use an iframe to
       # measure the actual layout at phone widths, independent of that limit.
@@ -55,6 +61,7 @@ defmodule ViewCheck do
     """
     <definitions xmlns="https://www.omg.org/spec/DMN/20240513/MODEL/" namespace="urn:pricing" name="Pricing">
       <import name="Partner" namespace="urn:external" importType="https://www.omg.org/spec/DMN/20240513/MODEL/"/>
+      <import name="Catalog" namespace="urn:partner" importType="https://www.omg.org/spec/DMN/20240513/MODEL/"/>
       <inputData name="Age" id="x"/>
       <businessKnowledgeModel name="Category" id="c">
         <encapsulatedLogic><formalParameter name="age"/><literalExpression><text>age &gt; 18</text></literalExpression></encapsulatedLogic>
@@ -97,6 +104,7 @@ defmodule ViewCheck do
       </decision>
       <decisionService name="Quote" id="s"><outputDecision href="#total"/><encapsulatedDecision href="#p"/></decisionService>
       <decisionService name="Simple"><outputDecision href="#p"/></decisionService>
+      <decisionService name="Combined"><outputDecision href="urn:partner#p"/><encapsulatedDecision href="#p"/></decisionService>
       <decision name="Report"><knowledgeRequirement><requiredKnowledge href="#s"/></knowledgeRequirement></decision>
       <decision name="Whitespace"><variable name="Whitespace" typeRef="number"/>
         <decisionTable>
@@ -136,7 +144,11 @@ defmodule ViewCheck do
         check(Math.abs(b.right - a.left) <= 1 && Math.abs(a.right - c.left) <= 1, "disconnected edge");
       }
       check(one(".single .decision").innerText.includes("Total") && one(".single + p").innerText.includes("urn:external#p"), "foreign reference");
-      const [quote, simple] = all(".service");
+      const [quote, simple, combined] = all(".service");
+      const [remote, local] = combined.querySelectorAll(".decision");
+      const boundary = box(combined.querySelector("hr"));
+      check(remote.innerText === "Foreign price" && !remote.querySelector("a") && local.innerText.includes("Retail price"), "service namespace");
+      check(box(remote).bottom < boundary.top && box(local).top > boundary.bottom, "imported partition");
       const divider = box(quote.querySelector("hr"));
       const [output, internal] = Array.from(quote.querySelectorAll(".decision"), box);
       check(output.bottom < divider.top && internal.top > divider.bottom && !simple.querySelector("hr"), "partition");

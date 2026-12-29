@@ -4,9 +4,12 @@ defmodule Boxic.DMN.DecisionTable do
   alias Boxic.DMN.Model.TableCell
   alias Boxic.DMN.Validator
   alias Boxic.DMN.Model.DecisionTable
-  alias Boxic.FEEL.Semantics
+  alias Boxic.FEEL.{BFEEL, Builtins, OrderedContext, Semantics}
 
-  def evaluate(table, context), do: evaluate(table, context, fn value, _ -> {:ok, value} end)
+  def evaluate(table, context) do
+    with {:ok, result} <- evaluate(table, context, fn value, _ -> {:ok, value} end),
+         do: {:ok, OrderedContext.public(result)}
+  end
 
   def evaluate(%DecisionTable{} = table, context, convert) do
     with :ok <- check_texts(table),
@@ -90,24 +93,29 @@ defmodule Boxic.DMN.DecisionTable do
 
   defp aggregate_collect("COUNT", results, _dialect), do: {:ok, Decimal.new(length(results))}
 
-  # Under B-FEEL (DMN 1.6, 11.3) `sum` ignores non-numeric values and the sum of nothing is 0.
-  defp aggregate_collect("SUM", results, :b_feel) do
-    {:ok,
-     results
-     |> Enum.filter(&match?(%Decimal{}, &1))
-     |> Enum.reduce(Decimal.new(0), &Decimal.add/2)}
-  end
+  # §10.3.2.10 defines C+ in terms of the FEEL built-in. In particular,
+  # overflowing a decimal128 sum cannot put an infinity into the model.
+  defp aggregate_collect("SUM", results, :b_feel),
+    do: BFEEL.builtin("sum", [results], &Builtins.invoke("sum", &1))
 
   defp aggregate_collect(_aggregation, [], _dialect), do: {:ok, nil}
 
   defp aggregate_collect("SUM", results, _dialect) do
-    if Enum.all?(results, &match?(%Decimal{}, &1)),
-      do: {:ok, Enum.reduce(results, Decimal.new(0), &Decimal.add/2)},
-      else: {:error, :collect_aggregation_requires_numbers}
+    case Builtins.invoke("sum", [results]) do
+      {:ok, nil} ->
+        Boxic.FEEL.Diagnostics.report(:evaluation_error, :decision_table)
+        {:ok, nil}
+
+      {:ok, value} ->
+        {:ok, value}
+
+      {:error, _} ->
+        {:error, :collect_aggregation_requires_numbers}
+    end
   end
 
   defp aggregate_collect(aggregation, results, _dialect) when aggregation in ~w(MIN MAX) do
-    case Boxic.FEEL.Builtins.invoke(String.downcase(aggregation), [results]) do
+    case Builtins.invoke(String.downcase(aggregation), [results]) do
       {:ok, nil} ->
         Boxic.FEEL.Diagnostics.report(:type_error, :decision_table)
         {:ok, nil}
@@ -262,6 +270,10 @@ defmodule Boxic.DMN.DecisionTable do
             {:error, _} = error -> {:halt, error}
           end
         end)
+        |> case do
+          {:ok, result} -> {:ok, OrderedContext.ordered(result, Enum.map(outputs, & &1.name))}
+          error -> error
+        end
 
       :cycle ->
         Boxic.FEEL.Diagnostics.report(:cyclic_context, :context)

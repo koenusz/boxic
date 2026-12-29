@@ -7,8 +7,9 @@ defmodule Boxic.DMN.View do
   boxed expression.
 
   Logic uses nested boxed expressions and rules as rows. The properties
-  section displays the complete serialized property tree. References to
-  other documents are shown as unresolved. No imports are fetched.
+  section displays the root document's serialized property tree. Supply
+  declared imports by namespace to render their referenced shapes.
+  Missing references stay unresolved. No resources are fetched.
   """
   alias Boxic.DMN.Document
   alias Boxic.DMN.View.{Logic, Requirements}
@@ -19,14 +20,22 @@ defmodule Boxic.DMN.View do
   @external_resource Path.join(__DIR__, "view/style.css")
   @css File.read!(@external_resource)
 
-  @doc "Render an XML binary or an edited document tree after checking its schema."
-  @spec html(binary() | Element.t()) :: {:ok, binary()} | {:error, term()}
-  def html(xml) when is_binary(xml) do
-    with {:ok, root} <- Document.read(xml), do: html(root)
+  @doc """
+  Render an XML binary or an edited document tree after checking its schema.
+  Pass related XML binaries or document trees in the same form as
+  `Boxic.DMN.Document.validate/2`, for example `imports: %{"urn:prices" => prices}`.
+  """
+  @spec html(binary() | Element.t(), keyword()) :: {:ok, binary()} | {:error, term()}
+  def html(document, opts \\ [])
+  def html(document, []), do: html(document, imports: %{})
+
+  def html(xml, opts) when is_binary(xml) do
+    with {:ok, root} <- Document.read(xml), do: html(root, opts)
   end
 
-  def html(%Element{} = root) do
-    with {:ok, xml} <- Document.render(root) do
+  def html(%Element{} = root, imports: imports) when is_map(imports) do
+    with {:ok, xml} <- Document.render(root),
+         {:ok, documents} <- Document.Checks.read_imports(root, imports) do
       title = escape(name(root))
       # Use document positions for navigation, never user-provided HTML ids.
       boxes =
@@ -51,7 +60,7 @@ defmodule Boxic.DMN.View do
         "</h1><p>",
         escape(attr(root, "namespace")),
         "</p></header>",
-        Requirements.render(root, anchors),
+        Requirements.render(root, anchors, documents),
         if(logic == [], do: [], else: ["<h2>Decision logic</h2>", logic]),
         "<details><summary>Model properties</summary><pre>",
         escape(xml),
@@ -62,4 +71,6 @@ defmodule Boxic.DMN.View do
       {:ok, IO.iodata_to_binary(page)}
     end
   end
+
+  def html(_, _), do: {:error, :invalid_options}
 end

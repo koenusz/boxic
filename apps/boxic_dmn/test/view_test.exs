@@ -68,6 +68,27 @@ defmodule Boxic.DMN.ViewTest do
     assert page =~ "<td class=note><code>Reduced</code>"
   end
 
+  test "§8.2.12 underlines an indented default inside its list of output values" do
+    xml =
+      doc("""
+        <decision name="Score"><variable name="Score"/>
+          <decisionTable>
+            <input><inputExpression><text>2</text></inputExpression></input>
+            <output><outputValues><text>"A,B", "C"</text></outputValues>
+              <defaultOutputEntry><text>
+                "A,B"
+              </text></defaultOutputEntry>
+            </output>
+            <rule><inputEntry><text>1</text></inputEntry><outputEntry><text>"C"</text></outputEntry></rule>
+          </decisionTable>
+        </decision>
+      """)
+
+    assert :ok = Document.validate(xml)
+    assert {:ok, page} = View.html(xml)
+    assert page =~ ~s(<small><u>"A,B"</u>, "C"</small>)
+  end
+
   test "associations preserve their direction and annotation content" do
     xml =
       doc("""
@@ -204,5 +225,56 @@ defmodule Boxic.DMN.ViewTest do
     assert {:ok, ^tree} = Boxic.DMN.Document.read(emitted)
     assert {:ok, page} = Boxic.DMN.View.html(xml)
     assert page =~ "<span>Rating</span>"
+  end
+
+  test "§6.2.5 displays imported service members in the right partition under colliding IDs" do
+    foreign = """
+    <definitions xmlns="#{@ns}" name="Foreign" namespace="urn:prices">
+      <decision id="d" name="Price"><variable name="Price"/><literalExpression><text>1</text></literalExpression></decision>
+    </definitions>
+    """
+
+    declaration = ~s|<import namespace="urn:prices" name="Partner" importType="#{@ns}"/>|
+
+    xml =
+      doc("""
+      #{declaration}
+      <decision id="d" name="Internal"><variable name="Internal"/>
+        <informationRequirement><requiredDecision href="urn:prices#d"/></informationRequirement>
+        <literalExpression><text>Partner.Price</text></literalExpression>
+      </decision>
+      <decisionService name="Service"><variable name="Service"/>
+        <outputDecision href="urn:prices#d"/>
+        <encapsulatedDecision href="urn:prices#d"/>
+        <encapsulatedDecision href="#d"/>
+      </decisionService>
+      <dmndi:DMNDI xmlns:dmndi="https://www.omg.org/spec/DMN/20230324/DMNDI/" xmlns:partner="urn:prices">
+        <dmndi:DMNDiagram>
+          <dmndi:DMNShape dmnElementRef="partner:d">
+            <dmndi:DMNLabel><dmndi:Text>Price &amp; tax</dmndi:Text></dmndi:DMNLabel>
+          </dmndi:DMNShape>
+          <dmndi:DMNShape dmnElementRef="d">
+            <dmndi:DMNLabel><dmndi:Text>Local</dmndi:Text></dmndi:DMNLabel>
+          </dmndi:DMNShape>
+        </dmndi:DMNDiagram>
+      </dmndi:DMNDI>
+      """)
+
+    imports = %{"urn:prices" => foreign}
+    assert :ok = Document.validate(xml, imports: imports)
+    assert {:ok, page} = View.html(xml, imports: imports)
+
+    assert page =~
+             ~r|<figure class=service>.*?<span>Price &amp; tax</span>.*?<hr>.*?<a href=#logic-2>Local</a>|
+
+    assert page =~
+             ~r|<figure class=edge>.*?<span>Price &amp; tax</span>.*?Information requirement.*?Local|
+
+    refute page =~ "Unresolved"
+    assert {:ok, tree} = Document.read(foreign)
+    assert {:ok, ^page} = View.html(xml, imports: %{"urn:prices" => tree})
+    assert {:error, :invalid_import_namespace} = View.html(xml, imports: %{"urn:other" => tree})
+    assert {:ok, unlinked} = View.html(String.replace(xml, declaration, ""), imports: imports)
+    assert unlinked =~ "Unresolved decision urn:prices#d"
   end
 end

@@ -128,8 +128,13 @@ defmodule Boxic.DMN.XMLData do
 
   defp value(text, path, {_, types}) do
     case Map.get(types, path, :string) do
-      {:list, type} -> Enum.map(String.split(text), &convert(&1, type, path))
-      type -> convert(text, type, path)
+      # XML Schema lists use only tab, LF, CR and SPACE as separators.
+      # Unicode spaces such as NBSP can belong to a string item.
+      {:list, type} ->
+        Enum.map(String.split(text, ~r/[ \t\r\n]+/, trim: true), &convert(&1, type, path))
+
+      type ->
+        convert(text, type, path)
     end
   end
 

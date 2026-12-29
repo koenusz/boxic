@@ -198,7 +198,7 @@ defmodule Boxic.DMN.View.Logic do
   defp domain(values, ""), do: ["<small>", escape(values), "</small>"]
 
   defp domain(values, default) do
-    ["<small>", highlight(values, default), "</small>"]
+    ["<small>", highlight(values, String.trim(default)), "</small>"]
   end
 
   defp highlight("", default), do: ["<u>", escape(default), "</u>"]

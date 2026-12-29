@@ -45,7 +45,10 @@ defmodule Boxic.FEEL.Diagnostics do
     prior = Process.put(__MODULE__, {token, mode, sink})
 
     try do
-      fun.()
+      case fun.() do
+        {:ok, value} -> {:ok, Boxic.FEEL.OrderedContext.public(value)}
+        other -> other
+      end
     catch
       {__MODULE__, ^token} -> {:ok, nil}
     after

@@ -266,4 +266,108 @@ defmodule Boxic.DMN.DocumentValidationTest do
     assert [:unresolved_type] =
              errors(doc(String.replace(decision(literal(1)), "number", "Missing")))
   end
+
+  test "§7.1 FEEL variable names and §10.3.1.4 scope equality compare token sequences" do
+    input = ~s|<inputData name="Base Amount"><variable name="Base   Amount"/></inputData>|
+    assert :ok = Document.validate(doc(input))
+
+    assert [:variable_name_mismatch] =
+             errors(doc(String.replace(input, "Base   Amount", "Other")))
+
+    assert [:variable_name_mismatch] =
+             errors(
+               doc(
+                 String.replace(
+                   decision(literal(1)),
+                   ~s|variable name="D"|,
+                   ~s|variable name="Other"|
+                 )
+               )
+             )
+
+    duplicate = ~s|<decision name="Base Amount"><variable name="Base Amount"/></decision>|
+    assert [:invalid_local_names] = errors(doc(input <> duplicate))
+  end
+
+  test "§10.3.1.6 matches qualified imported types as FEEL token sequences" do
+    types =
+      doc(
+        ~s|<itemDefinition name="Net Amount"><typeRef>number</typeRef></itemDefinition>|,
+        "urn:prices"
+      )
+
+    xml =
+      doc("""
+        <import name="Price Book" namespace="urn:prices" importType="#{@model}"/>
+        <decision id="d" name="D"><variable name="D" typeRef="Price Book.Net Amount"/>
+          <literalExpression typeRef="Price  Book . Net  Amount"><text>1</text></literalExpression>
+        </decision>
+      """)
+
+    assert :ok = Document.validate(xml, imports: %{"urn:prices" => types})
+
+    assert :ok =
+             Document.validate(
+               doc(
+                 ~s|<itemDefinition name="Instant"><typeRef>date   and time</typeRef></itemDefinition>|
+               )
+             )
+  end
+
+  test "§6.3.6.3 text annotations require a MIME type and allow quoted parameters" do
+    for format <- [
+          "text/plain",
+          "text/html; charset=UTF-8",
+          "application/vnd.test+xml; param=&quot;x;y&quot;"
+        ] do
+      assert :ok =
+               Document.validate(
+                 doc(~s|<textAnnotation textFormat="#{format}"><text>OK</text></textAnnotation>|)
+               )
+    end
+
+    for format <- ["", "not a MIME type", "/xml", "text/", "text/plain; charset"] do
+      assert [:invalid_text_format] =
+               errors(
+                 doc(~s|<textAnnotation textFormat="#{format}"><text>OK</text></textAnnotation>|)
+               )
+    end
+  end
+
+  test "§7.3.6 applies knowledge requirements and exact bindings to imported BKMs" do
+    bkm =
+      doc(
+        """
+          <businessKnowledgeModel name="Rate" id="f"><variable name="Rate"/>
+            <encapsulatedLogic><formalParameter name="Base Amount"/>#{literal("Base Amount")}</encapsulatedLogic>
+          </businessKnowledgeModel>
+        """,
+        "urn:rates"
+      )
+
+    opts = [imports: %{"urn:rates" => bkm}]
+
+    link =
+      ~s|<knowledgeRequirement><requiredKnowledge href="urn:rates#f"/></knowledgeRequirement>|
+
+    invoke = """
+      <invocation>#{literal("other . Rate")}
+        <binding><parameter name="Base   Amount"/>#{literal(4)}</binding>
+      </invocation>
+    """
+
+    xml =
+      doc(
+        ~s|<import name="other" namespace="urn:rates" importType="#{@model}"/>| <>
+          decision(link <> invoke)
+      )
+
+    assert :ok = Document.validate(xml, opts)
+
+    assert {:error, [%{code: :missing_knowledge_requirement}]} =
+             Document.validate(String.replace(xml, link, ""), opts)
+
+    assert {:error, [%{code: :binding_mismatch}]} =
+             Document.validate(String.replace(xml, "Base   Amount", "Wrong"), opts)
+  end
 end

@@ -36,8 +36,45 @@ defmodule Boxic.FEEL.Numeric do
     rounded(fn -> base |> logarithm() |> Decimal.mult(exponent) |> exponential() end)
   end
 
-  def rounded(fun) do
-    case Decimal.Context.with(@working, fun) do
+  # Table 76. The sum of finite decimal128 inputs spans at most 12,321
+  # decimal places plus carry digits for the number of terms. Retain them
+  # until after cancellation and any averaging.
+  defp exact_sum(values) do
+    Decimal.Context.with(%{@working | precision: 12_350}, fn ->
+      Enum.reduce(values, &Decimal.add/2)
+    end)
+  end
+
+  def sum(values), do: rounded(fn -> exact_sum(values) end)
+  def mean(values), do: rounded(fn -> Decimal.div(exact_sum(values), length(values)) end)
+
+  def product(values) do
+    # A large positive exponent may cancel an equally large negative one.
+    rounded(
+      fn -> Enum.reduce(values, &Decimal.mult/2) end,
+      %{@working | emin: :infinity, emax: :infinity}
+    )
+  end
+
+  def stddev(values) do
+    rounded(fn ->
+      count = length(values)
+      mean = Decimal.div(exact_sum(values), count)
+
+      values
+      |> Enum.reduce(Decimal.new(0), fn value, total ->
+        difference = Decimal.sub(value, mean)
+        Decimal.add(total, Decimal.mult(difference, difference))
+      end)
+      |> Decimal.div(count - 1)
+      |> Decimal.sqrt()
+    end)
+  end
+
+  def rounded(fun), do: rounded(fun, @working)
+
+  defp rounded(fun, context) do
+    case Decimal.Context.with(context, fun) do
       nil ->
         nil
 

@@ -422,6 +422,15 @@ defmodule Boxic.FEEL.Parser do
     end
   end
 
+  # "not" also denotes the Table 74 function as a value, including
+  # when passed as an argument to another function.
+  defp parse_unary([:not]), do: {:ok, {:identifier, "not"}, []}
+
+  defp parse_unary([:not, next | _] = tokens)
+       when next in [:comma, :rparen, :rbrace, :rbracket, :instance, :then, :else, :eq, :neq] do
+    parse_postfix([{:identifier, "not"} | tl(tokens)])
+  end
+
   defp parse_unary([:not | rest]) do
     with {:ok, expr, rest2} <- parse_unary(rest) do
       {:ok, {:unary, :not, expr}, rest2}

@@ -1,7 +1,8 @@
 defmodule Boxic.DMN.Document.Checks do
   @moduledoc false
-  alias Boxic.DMN.{Diagnostic, Document, RequirementGraph}
+  alias Boxic.DMN.{Compatibility, Diagnostic, Document, RequirementGraph}
   alias Boxic.DMN.XML.Element
+  alias Boxic.FEEL.Names
   import Boxic.DMN.XML.Nodes
 
   @drg ~w(decision inputData businessKnowledgeModel decisionService knowledgeSource)
@@ -49,7 +50,7 @@ defmodule Boxic.DMN.Document.Checks do
             types: type_scope(tree, roots),
             imports: MapSet.new(all(tree, "import"), &attr(&1, "namespace")),
             aliases: Map.new(all(tree, "import"), &{attr(&1, "namespace"), name(&1)}),
-            bkms: MapSet.new(all(tree, "businessKnowledgeModel"), &name/1),
+            bkms: bkm_names(tree, roots),
             owner: nil
           }
 
@@ -69,7 +70,7 @@ defmodule Boxic.DMN.Document.Checks do
   defp read(xml) when is_binary(xml), do: Document.read(xml)
   defp read(_), do: {:error, :invalid_document}
 
-  defp read_imports(root, imports) do
+  def read_imports(root, imports) do
     Enum.reduce_while(imports, {:ok, %{attr(root, "namespace") => root}}, fn {ns, doc},
                                                                              {:ok, roots} ->
       with {:ok, tree} <- read(doc),
@@ -185,12 +186,12 @@ defmodule Boxic.DMN.Document.Checks do
 
   defp checks("definitions", node, path, _) do
     vars = for child <- children(node), kind(child) in @drg, var = one(child, "variable"), do: var
-    aliases = for item <- all(node, "import"), name(item) != "", do: name(item)
+    aliases = for item <- all(node, "import"), name(item) != "", do: Names.key(name(item))
 
     names =
       for child <- children(node),
           kind(child) in ~w(itemDefinition decision inputData businessKnowledgeModel decisionService),
-          do: name(child)
+          do: Names.key(name(child))
 
     distinct(vars, path) ++
       distinct(all(node, "itemDefinition"), path) ++
@@ -203,17 +204,27 @@ defmodule Boxic.DMN.Document.Checks do
       )
   end
 
-  defp checks("inputData", node, path, _) do
-    if attr(node, "href"), do: [], else: variable(node, path)
+  defp checks("inputData", node, path, env) do
+    if attr(node, "href"), do: [], else: feel_variable(node, path, env)
   end
 
-  defp checks("decision", node, path, _) do
+  defp checks("textAnnotation", node, path, _) do
+    require_rule(
+      media_type?(attr(node, "textFormat") || "text/plain"),
+      path,
+      :invalid_text_format,
+      "6.3.6.3",
+      "Specify a MIME type for the text annotation."
+    )
+  end
+
+  defp checks("decision", node, path, env) do
     declared = attr(one(node, "variable"), "typeRef")
     result = attr(logic(node), "typeRef")
 
-    variable(node, path) ++
+    feel_variable(node, path, env) ++
       require_rule(
-        is_nil(result) or is_nil(declared) or declared == result,
+        is_nil(result) or is_nil(declared) or Names.key(declared) == Names.key(result),
         path,
         :decision_type_mismatch,
         "7.3.1",
@@ -333,13 +344,35 @@ defmodule Boxic.DMN.Document.Checks do
   defp checks("decisionTable", node, path, env), do: table(node, path, env.language)
   defp checks(_, _, _, _), do: []
 
+  # MIME tokens exclude control characters, whitespace and tspecials.
+  # Quoted parameter values may include semicolons and escaped quotes.
+  @token ~S|[^\x00-\x20\x7f-\xff()<>@,;:\\"/\[\]?=]+|
+  @parameter ~S/"(?:[^"\\\r\n]|\\[^\r\n])*"/
+  @media_type ~r/\A#{@token}\/#{@token}(?:[ \t]*;[ \t]*#{@token}=(?:#{@token}|#{@parameter}))*\z/
+  defp media_type?(format), do: Regex.match?(@media_type, String.trim(format))
+
+  defp feel_variable(node, path, env) do
+    local = attr(logic(node), "expressionLanguage")
+    feel = match?({:ok, _}, Compatibility.expression_language(:dmn_1_6, env.language, local))
+    var = one(node, "variable")
+
+    variable(node, path) ++
+      require_rule(
+        not feel or is_nil(var) or Names.key(name(var)) == Names.key(name(node)),
+        path,
+        :variable_name_mismatch,
+        "7.1",
+        "Match the FEEL variable to its decision or input data name."
+      )
+  end
+
   defp variable(node, path) do
     var = one(node, "variable")
 
     require_rule(var, path, :missing_variable, "6.3", "Declare the information item.") ++
       require_rule(
         is_nil(var) or kind(node) not in ~w(decisionService businessKnowledgeModel) or
-          name(var) == name(node),
+          Names.key(name(var)) == Names.key(name(node)),
         path,
         :invocable_name_mismatch,
         "6.3",
@@ -366,23 +399,25 @@ defmodule Boxic.DMN.Document.Checks do
       match?({:ok, _}, URI.new(value))
   end
 
-  @feel_types ~w(number string boolean date time Any Null dateTime dayTimeDuration yearMonthDuration duration) ++
-                ["date and time", "days and time duration", "years and months duration"]
+  @feel_types MapSet.new(
+                ~w(number string boolean date time Any Null dateTime dayTimeDuration yearMonthDuration duration) ++
+                  ["date and time", "days and time duration", "years and months duration"],
+                &Names.key/1
+              )
 
   # A non-DMN import (for example an XML Schema) declares a namespace.
   # Its foreign type system cannot be inspected as a DMN document.
   defp type_scope(tree, roots) do
-    local = MapSet.new(all(tree, "itemDefinition"), &name/1)
+    local = MapSet.new(all(tree, "itemDefinition"), &Names.key(name(&1)))
 
     Enum.reduce(all(tree, "import"), {local, MapSet.new()}, fn item, {types, external} ->
-      prefix = if name(item) == "", do: "", else: name(item) <> "."
       imported = roots[attr(item, "namespace")]
 
-      if attr(item, "importType") == Boxic.DMN.Compatibility.model_namespace(:dmn_1_6) do
-        names = MapSet.new(all(imported, "itemDefinition"), &(prefix <> name(&1)))
+      if attr(item, "importType") == Compatibility.model_namespace(:dmn_1_6) do
+        names = MapSet.new(all(imported, "itemDefinition"), &qualified_name(name(item), &1))
         {MapSet.union(types, names), external}
       else
-        {types, MapSet.put(external, name(item))}
+        {types, MapSet.put(external, Names.key(name(item)))}
       end
     end)
   end
@@ -402,21 +437,28 @@ defmodule Boxic.DMN.Document.Checks do
 
   defp external_type?(type, external) do
     case String.split(type, [".", ":"], parts: 2) do
-      [prefix, local] when prefix != "" and local != "" -> MapSet.member?(external, prefix)
-      [local] when local != "" -> MapSet.member?(external, "")
-      _ -> false
+      [prefix, local] when prefix != "" and local != "" ->
+        MapSet.member?(external, Names.key(prefix))
+
+      [local] when local != "" ->
+        MapSet.member?(external, [])
+
+      _ ->
+        false
     end
   end
 
   defp check_type(type, path, {declared, external}) do
+    key = Names.key(type)
+
     cond do
-      type in @feel_types or MapSet.member?(declared, type) ->
+      MapSet.member?(@feel_types, key) or MapSet.member?(declared, key) ->
         []
 
       external_type?(type, external) ->
         []
 
-      List.last(String.split(type, ":", parts: 2)) in @feel_types ->
+      MapSet.member?(@feel_types, Names.key(List.last(String.split(type, ":", parts: 2)))) ->
         issue(
           path,
           :prefixed_builtin_type,
@@ -446,8 +488,18 @@ defmodule Boxic.DMN.Document.Checks do
       bindings(callee, params, path, env)
   end
 
+  defp bkm_names(tree, roots) do
+    own = MapSet.new(all(tree, "businessKnowledgeModel"), &Names.key(name(&1)))
+
+    for item <- all(tree, "import"),
+        document = roots[attr(item, "namespace")],
+        bkm <- all(document, "businessKnowledgeModel"),
+        into: own,
+        do: qualified_name(name(item), bkm)
+  end
+
   defp bindings(callee, params, path, env) do
-    called = String.trim(text(callee))
+    called = Names.key(text(callee))
 
     required =
       for link <- all(env.owner, "knowledgeRequirement"),
@@ -455,15 +507,16 @@ defmodule Boxic.DMN.Document.Checks do
           {ns, _} = id = key(attr(ref, "href"), env.ns),
           target = env.index[id],
           kind(target) == "businessKnowledgeModel",
-          qualified_name(env, ns, target) == called,
+          qualified_name(env.aliases[ns], target) == called,
           do: target
 
     case required do
       [bkm] ->
-        expected = MapSet.new(all(one(bkm, "encapsulatedLogic"), "formalParameter"), &name/1)
+        expected =
+          MapSet.new(all(one(bkm, "encapsulatedLogic"), "formalParameter"), &Names.key(name(&1)))
 
         require_rule(
-          expected == MapSet.new(params, &name/1),
+          expected == MapSet.new(params, &Names.key(name(&1))),
           path,
           :binding_mismatch,
           "7.3.6",
@@ -481,12 +534,8 @@ defmodule Boxic.DMN.Document.Checks do
     end
   end
 
-  defp qualified_name(env, ns, target) do
-    case env.aliases[ns] do
-      prefix when is_binary(prefix) and prefix != "" -> prefix <> "." <> name(target)
-      _ -> name(target)
-    end
-  end
+  defp qualified_name(prefix, target) when prefix in [nil, ""], do: Names.key(name(target))
+  defp qualified_name(prefix, target), do: Names.key(prefix <> "." <> name(target))
 
   defp table(node, path, language) do
     outputs = all(node, "output")
@@ -579,10 +628,10 @@ defmodule Boxic.DMN.Document.Checks do
   defp output_checks(outputs, path), do: distinct(outputs, path)
 
   defp distinct(nodes, path) do
-    names = Enum.map(nodes, &String.trim(name(&1)))
+    names = Enum.map(nodes, &Names.key(name(&1)))
 
     require_rule(
-      "" not in names and Enum.uniq(names) == names,
+      [] not in names and "" not in names and Enum.uniq(names) == names,
       path,
       :invalid_local_names,
       "7.3.4",

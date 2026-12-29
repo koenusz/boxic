@@ -1,7 +1,7 @@
 defmodule Boxic.FEEL.Builtins do
   @moduledoc false
 
-  alias Boxic.FEEL.{Duration, Semantics, XPathRegex}
+  alias Boxic.FEEL.{Duration, Numeric, OrderedContext, Semantics, XPathRegex}
   alias Boxic.FEEL.DateTime, as: FeelDateTime
   alias Boxic.FEEL.Time, as: FeelTime
 
@@ -92,6 +92,7 @@ defmodule Boxic.FEEL.Builtins do
     date_time
     duration
     range
+    not
   )
 
   @range_relations ~w(before after meets met_by overlaps_before overlaps_after finishes
@@ -109,21 +110,33 @@ defmodule Boxic.FEEL.Builtins do
   @spec invoke(String.t(), [term()]) :: {:ok, term()} | {:error, Boxic.FEEL.Error.t()}
   def invoke(name, args) do
     with {:ok, normalized_args} <- normalize_args(name, args) do
-      case invoke_normalized(name, normalized_args) do
-        {:error, _error} = original ->
-          coerced_args = coerce_arguments(name, normalized_args)
-
-          if coerced_args == normalized_args,
-            do: original,
-            else: invoke_normalized(name, coerced_args)
-
-        result ->
-          result
-      end
+      invoke_converted(name, normalized_args)
       |> null_if_not_finite()
     end
   rescue
     _ -> {:error, err(:evaluation_error, "built-in invocation failed")}
+  end
+
+  # A point or range parameter never expects a list. A direct call may
+  # return null for incomparable operands, so convert before comparison.
+  defp invoke_converted(name, [_, _ | _] = args)
+       when name in @range_relations or name in ["min", "max"] do
+    args = if Semantics.legacy_profile?(), do: args, else: Enum.map(args, &scalar/1)
+    invoke_normalized(name, args)
+  end
+
+  defp invoke_converted(name, args) do
+    case invoke_normalized(name, args) do
+      {:error, _error} = original ->
+        coerced_args = coerce_arguments(name, args)
+
+        if coerced_args == args,
+          do: original,
+          else: invoke_normalized(name, coerced_args)
+
+      result ->
+        result
+    end
   end
 
   # §10.3.2.9.4 applies conversions per parameter after direct overloads
@@ -162,6 +175,12 @@ defmodule Boxic.FEEL.Builtins do
 
   defp invoke_normalized(name, args) do
     case {name, args} do
+      {"not", [value]} when is_boolean(value) ->
+        {:ok, not value}
+
+      {"not", [nil]} ->
+        {:ok, nil}
+
       {"string_length", [value]} when is_binary(value) ->
         {:ok, Decimal.new(length(String.to_charlist(value)))}
 
@@ -235,7 +254,7 @@ defmodule Boxic.FEEL.Builtins do
       {"get_entries", [map]} when is_map(map) and not is_struct(map) ->
         {:ok,
          map
-         |> Enum.sort_by(&elem(&1, 0))
+         |> OrderedContext.entries()
          |> Enum.map(fn {key, value} -> %{"key" => key, "value" => value} end)}
 
       {"context", [entries]} when is_list(entries) ->
@@ -246,7 +265,7 @@ defmodule Boxic.FEEL.Builtins do
 
       {"context_put", [context, key, value]}
       when is_map(context) and not is_struct(context) and is_binary(key) ->
-        {:ok, Map.put(context, key, value)}
+        {:ok, OrderedContext.put(context, key, value)}
 
       {"context_put", [context, keys, value]}
       when is_map(context) and not is_struct(context) and is_list(keys) ->
@@ -650,6 +669,7 @@ defmodule Boxic.FEEL.Builtins do
   end
 
   @parameters %{
+    "not" => ["negand"],
     "sort" => ["list", "precedes"],
     "union" => ["list"],
     "concatenate" => ["list"],
@@ -785,7 +805,11 @@ defmodule Boxic.FEEL.Builtins do
 
       invalid_context_key? =
         name == "context_put" and
-          Enum.any?(entries, fn {key, value} -> key == "key" and is_list(value) end)
+          Enum.any?(entries, fn
+            {"key", [_]} -> Semantics.legacy_profile?()
+            {"key", values} when is_list(values) -> true
+            _ -> false
+          end)
 
       parameters =
         Enum.find(signatures, &(&1 == names)) ||
@@ -890,7 +914,11 @@ defmodule Boxic.FEEL.Builtins do
 
   defp time_zone(nil), do: {:ok, :floating}
 
-  defp time_zone(%Duration{months: 0, seconds: seconds}) do
+  defp time_zone(%Duration{kind: :year_month, months: 0}) do
+    if Semantics.legacy_profile?(), do: {:ok, {:offset, 0}}, else: :error
+  end
+
+  defp time_zone(%Duration{kind: :day_time, seconds: seconds}) do
     case seconds do
       %Decimal{} ->
         case decimal_integer(seconds) do
@@ -956,7 +984,9 @@ defmodule Boxic.FEEL.Builtins do
   defp round_at_scale(value, scale, mode) do
     case decimal_to_integer(scale) do
       {:ok, integer} when integer in -6111..6176 ->
-        if integer >= max(value.exp * -1, 0),
+        # No digits are discarded when the requested decimal place is
+        # already below the least significant digit, even at negative scales.
+        if integer >= -value.exp,
           do: {:ok, value},
           else: {:ok, Decimal.round(value, integer, mode)}
 
@@ -971,9 +1001,7 @@ defmodule Boxic.FEEL.Builtins do
   defp product_list([]), do: {:ok, nil}
 
   defp product_list(values) do
-    if Enum.all?(values, &match?(%Decimal{}, &1)),
-      do: {:ok, Enum.reduce(values, Decimal.new(1), &Decimal.mult/2)},
-      else: {:error, err(:type_error, "value outside function domain")}
+    with :ok <- validate_numeric_values(values), do: {:ok, Numeric.product(values)}
   end
 
   defp boolean_aggregate(values, operation) do
@@ -1011,11 +1039,7 @@ defmodule Boxic.FEEL.Builtins do
       if rem(length(sorted), 2) == 1 do
         {:ok, Enum.at(sorted, middle)}
       else
-        {:ok,
-         sorted
-         |> Enum.slice(middle - 1, 2)
-         |> Enum.reduce(&Decimal.add/2)
-         |> Decimal.div(Decimal.new(2))}
+        sorted |> Enum.slice(middle - 1, 2) |> mean_list()
       end
     end
   end
@@ -1041,20 +1065,7 @@ defmodule Boxic.FEEL.Builtins do
   defp stddev(values) when length(values) < 2, do: {:ok, nil}
 
   defp stddev(values) do
-    with :ok <- validate_numeric_values(values) do
-      count = Decimal.new(length(values))
-      mean = values |> Enum.reduce(Decimal.new(0), &Decimal.add/2) |> Decimal.div(count)
-
-      variance =
-        values
-        |> Enum.reduce(Decimal.new(0), fn value, total ->
-          difference = Decimal.sub(value, mean)
-          Decimal.add(total, Decimal.mult(difference, difference))
-        end)
-        |> Decimal.div(Decimal.new(length(values) - 1))
-
-      {:ok, Decimal.sqrt(variance)}
-    end
+    with :ok <- validate_numeric_values(values), do: {:ok, Numeric.stddev(values)}
   end
 
   defp validate_numeric_values(values) do
@@ -1071,8 +1082,14 @@ defmodule Boxic.FEEL.Builtins do
          true <- valid_decimal_marker?(without_grouping, decimal_separator) do
       normalized = replace_decimal_separator(without_grouping, decimal_separator)
 
-      case Boxic.FEEL.Numeric.parse(normalized) do
-        {:ok, number} -> {:ok, number}
+      # Table 73 note 1 refers to digits (rule 37). §10.3.2.3.1 identifies
+      # rule 35 as the complete numeric literal, including fractions and exponents.
+      with true <-
+             Semantics.legacy_profile?() or
+               Regex.match?(~r/\A-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?\z/, normalized),
+           {:ok, number} <- Numeric.parse(normalized) do
+        {:ok, number}
+      else
         _ -> {:error, err(:evaluation_error, "invalid number literal")}
       end
     else
@@ -1115,10 +1132,7 @@ defmodule Boxic.FEEL.Builtins do
   defp sum_list([]), do: {:ok, nil}
 
   defp sum_list(values) do
-    case Enum.all?(values, &match?(%Decimal{}, &1)) do
-      true -> {:ok, Enum.reduce(values, Decimal.new("0"), &Decimal.add/2)}
-      false -> {:error, err(:type_error, "sum expects a list of numbers")}
-    end
+    with :ok <- validate_numeric_values(values), do: {:ok, Numeric.sum(values)}
   end
 
   defp min_list([]), do: {:ok, nil}
@@ -1148,14 +1162,7 @@ defmodule Boxic.FEEL.Builtins do
   defp mean_list([]), do: {:ok, nil}
 
   defp mean_list(values) do
-    if Enum.all?(values, &match?(%Decimal{}, &1)) do
-      {:ok,
-       values
-       |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
-       |> Decimal.div(Decimal.new(length(values)))}
-    else
-      {:error, err(:type_error, "mean expects numbers")}
-    end
+    with :ok <- validate_numeric_values(values), do: {:ok, Numeric.mean(values)}
   end
 
   defp insert_before(list, position, value) do
@@ -1241,35 +1248,39 @@ defmodule Boxic.FEEL.Builtins do
 
   defp context_from_entries(entries) do
     entries
-    |> Enum.reduce_while({:ok, %{}}, fn
-      %{"key" => key, "value" => value}, {:ok, result} when is_binary(key) ->
+    |> Enum.reduce_while({:ok, %{}, []}, fn
+      %{"key" => key, "value" => value}, {:ok, result, keys} when is_binary(key) ->
         if Map.has_key?(result, key),
           do: {:halt, {:error, err(:evaluation_error, "duplicate context key")}},
-          else: {:cont, {:ok, Map.put(result, key, value)}}
+          else: {:cont, {:ok, Map.put(result, key, value), [key | keys]}}
 
       _entry, _result ->
         {:halt, {:error, err(:type_error, "invalid context entry")}}
     end)
+    |> case do
+      {:ok, result, keys} -> {:ok, OrderedContext.ordered(result, Enum.reverse(keys))}
+      error -> error
+    end
   end
 
   defp context_put_path(_context, [], _value),
     do: {:error, err(:evaluation_error, "context path cannot be empty")}
 
   defp context_put_path(context, keys, value) do
-    if Enum.all?(keys, &(is_binary(&1) and &1 != "")) do
+    if Enum.all?(keys, &is_binary/1) do
       put_context_path(context, keys, value)
     else
-      {:error, err(:type_error, "context path expects non-empty string keys")}
+      {:error, err(:type_error, "context path expects string keys")}
     end
   end
 
-  defp put_context_path(context, [key], value), do: {:ok, Map.put(context, key, value)}
+  defp put_context_path(context, [key], value), do: {:ok, OrderedContext.put(context, key, value)}
 
   defp put_context_path(context, [key | rest], value) do
     case Map.get(context, key) do
       nested when is_map(nested) and not is_struct(nested) ->
         with {:ok, updated} <- put_context_path(nested, rest, value) do
-          {:ok, Map.put(context, key, updated)}
+          {:ok, OrderedContext.put(context, key, updated)}
         end
 
       _ ->
@@ -1279,7 +1290,7 @@ defmodule Boxic.FEEL.Builtins do
 
   defp context_merge(contexts) do
     if Enum.all?(contexts, &(is_map(&1) and not is_struct(&1))) do
-      {:ok, Enum.reduce(contexts, %{}, &Map.merge(&2, &1))}
+      {:ok, Enum.reduce(contexts, %{}, &OrderedContext.merge(&2, &1))}
     else
       {:error, err(:type_error, "context merge expects contexts")}
     end
@@ -1292,7 +1303,7 @@ defmodule Boxic.FEEL.Builtins do
   defp identical?(%Duration{} = left, %Duration{} = right),
     do: Duration.compare(left, right) == :eq
 
-  defp identical?(left, right), do: left == right
+  defp identical?(left, right), do: OrderedContext.public(left) == OrderedContext.public(right)
 
   defp calendar_date(%Date{} = date), do: {:ok, date}
   defp calendar_date(%FeelDateTime{date: date}), do: {:ok, date}
@@ -1691,8 +1702,13 @@ defmodule Boxic.FEEL.Builtins do
     ])
   end
 
-  # (a) point1 = point2. This is the equality of `=`.
-  defp coincides?(point1, point2), do: Semantics.equal(point1, point2)
+  # §10.3.4.7 admits scalar points and ranges, even though FEEL equality
+  # itself is also defined for lists and contexts.
+  defp coincides?(point1, point2) do
+    if Semantics.legacy_profile?() or
+         (Semantics.kind(point1) != nil and Semantics.kind(point2) != nil),
+       do: Semantics.equal(point1, point2)
+  end
 
   # `<`, `=`, and `>` of two endpoints, or null when they have no order.
   defp lt(left, right), do: ordered?(left, right, :lt)
@@ -1755,7 +1771,7 @@ defmodule Boxic.FEEL.Builtins do
   defp stringify_value(value) when is_map(value) and not is_struct(value) do
     entries =
       value
-      |> Enum.sort_by(&elem(&1, 0))
+      |> OrderedContext.entries()
       |> Enum.map_join(", ", fn {key, item} ->
         "#{stringify_context_key(key)}: #{stringify_value(item)}"
       end)

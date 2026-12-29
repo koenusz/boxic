@@ -27,8 +27,7 @@ defmodule Boxic.FEELTest do
     assert {:ok, Decimal.new("3")} == Boxic.FEEL.evaluate("if false then missing + 1 else 3")
     assert {:ok, "else"} == Boxic.FEEL.evaluate("if null then \"then\" else \"else\"")
 
-    assert {:ok, nil} =
-             Boxic.FEEL.evaluate("if 1 then true else false")
+    assert {:ok, false} = Boxic.FEEL.evaluate("if 1 then true else false")
   end
 
   test "arithmetic uses decimal semantics" do

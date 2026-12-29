@@ -37,11 +37,18 @@ defmodule Boxic.DMN.ContextOrder do
     end
   end
 
+  # Make boxed functions available to FEEL structural type tests without
+  # evaluating their logic. Keep parameter names in the lexical parse scope.
+  def function_body(parameters, body, scope) do
+    names = Map.new(parameters, &{&1.name, nil})
+    project(body, Map.merge(scope, names))
+  end
+
   defp project(%Model.LiteralExpression{text: text}, scope), do: parse(text, scope)
-  defp project(%Model.ListExpression{items: items}, scope), do: project(items, scope)
+  defp project(%Model.ListExpression{items: items}, scope), do: {:list, project(items, scope)}
 
   defp project(%Model.Relation{columns: columns, rows: rows}, scope),
-    do: Enum.map(rows, &project(row(columns, &1), scope))
+    do: {:list, Enum.map(rows, &project(row(columns, &1), scope))}
 
   defp project(%Model.ContextExpression{entries: entries}, scope) do
     inner =
@@ -54,8 +61,7 @@ defmodule Boxic.DMN.ContextOrder do
   end
 
   defp project(%Model.FunctionDefinition{parameters: params, body: body}, scope) do
-    names = Enum.map(params, &{&1.name, nil})
-    {:function, names, project(body, Map.merge(scope, Map.new(names)))}
+    {:function, Enum.map(params, &{&1.name, &1.type_ref}), function_body(params, body, scope)}
   end
 
   defp project(%Model.IteratorExpression{variable: name} = expr, scope) do
@@ -73,35 +79,56 @@ defmodule Boxic.DMN.ContextOrder do
     do: {:filter, project(expr.source, scope), project(expr.match, Map.put(scope, "item", nil))}
 
   defp project(%Model.ConditionalExpression{} = expr, scope),
-    do: project([expr.condition, expr.then_branch, expr.else_branch], scope)
+    do:
+      {:if, project(expr.condition, scope), project(expr.then_branch, scope),
+       project(expr.else_branch, scope)}
 
   defp project(%Model.Invocation{} = expr, scope),
-    do: project([expr.function | Enum.map(expr.bindings, & &1.expression)], scope)
+    do:
+      {:call, project(expr.function, scope),
+       Enum.map(expr.bindings, &{:named_arg, &1.parameter, project(&1.expression, scope)})}
 
   defp project(%Model.DecisionTable{} = table, scope) do
-    [
+    dependencies = [
       Enum.map(
         table.inputs,
         &[parse(Model.TableCell.text(&1.expression), scope), unary(&1.allowed_values, scope)]
       ),
       Enum.map(table.outputs, &unary(&1.allowed_values, scope)),
-      project_outputs(table.outputs, Enum.map(table.outputs, & &1.default_output), scope),
-      Enum.map(table.rules, fn rule ->
-        [
-          Enum.map(rule.input_entries, &unary(&1, scope)),
-          project_outputs(table.outputs, rule.output_entries, scope)
-        ]
-      end)
+      Enum.map(table.rules, fn rule -> Enum.map(rule.input_entries, &unary(&1, scope)) end)
     ]
+
+    # Include every rule for dependency analysis. Only the output values
+    # contribute to the inferred type of a function returning this table.
+    rows = Enum.map(table.rules, &project_outputs(table.outputs, &1.output_entries, scope))
+    default = project_outputs(table.outputs, Enum.map(table.outputs, & &1.default_output), scope)
+
+    case {table.hit_policy, table.aggregation} do
+      {"COLLECT", aggregate} when aggregate in ["COUNT", "SUM"] ->
+        {:alternatives, [{:declared, "number"}], [dependencies, rows, default]}
+
+      {policy, nil} when policy in ["RULE_ORDER", "OUTPUT_ORDER", "COLLECT"] ->
+        {:alternatives, [{:list, rows}, default], dependencies}
+
+      _ ->
+        {:alternatives, [default | rows], dependencies}
+    end
   end
 
   defp project(items, scope) when is_list(items), do: Enum.map(items, &project(&1, scope))
   defp project(_, _), do: nil
 
-  defp project_outputs([_], cells, scope),
-    do: Enum.map(cells, &parse(Model.TableCell.text(&1), scope))
+  defp project_outputs([_], [cell], scope), do: parse(Model.TableCell.text(cell), scope)
 
   defp project_outputs(columns, cells, scope) do
+    if Enum.any?(cells, &is_nil/1) do
+      nil
+    else
+      compound_output(columns, cells, scope)
+    end
+  end
+
+  defp compound_output(columns, cells, scope) do
     inner = Map.merge(scope, Map.new(columns, &{&1.name, nil}))
 
     {:context,

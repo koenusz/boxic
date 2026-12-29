@@ -8,6 +8,8 @@ defmodule Boxic.FEEL.Evaluator do
     Error,
     ExternalFunctions,
     Function,
+    Names,
+    OrderedContext,
     Range,
     Semantics
   }
@@ -84,7 +86,8 @@ defmodule Boxic.FEEL.Evaluator do
     if length(names) == length(Enum.uniq(names)) do
       case Boxic.FEEL.ContextOrder.order(entries, context) do
         {:ok, ordered} ->
-          eval_context_entries(ordered, context, %{})
+          with {:ok, result} <- eval_context_entries(ordered, context, %{}),
+               do: {:ok, OrderedContext.ordered(result, names)}
 
         :cycle ->
           Diagnostics.report(:cyclic_context, :context)
@@ -107,7 +110,10 @@ defmodule Boxic.FEEL.Evaluator do
           result = property_value(map, key)
 
           if is_nil(result) and
-               ((not is_struct(map) and not Map.has_key?(map, key)) or is_struct(map, Duration)) do
+               ((not is_struct(map) and not Map.has_key?(map, key)) or
+                  (is_struct(map, Duration) and
+                     (Semantics.legacy_profile?() or
+                        key not in ~w(years months days hours minutes seconds)))) do
             Diagnostics.report(:missing_property, :path)
           end
 
@@ -139,6 +145,11 @@ defmodule Boxic.FEEL.Evaluator do
       case source do
         list when is_list(list) ->
           eval_list_filter(list, predicate, context)
+
+        nil ->
+          if Semantics.legacy_profile?() or BFEEL.enabled?(context),
+            do: eval_scalar_filter(nil, predicate, context),
+            else: {:ok, nil}
 
         scalar ->
           eval_scalar_filter(scalar, predicate, context)
@@ -172,17 +183,17 @@ defmodule Boxic.FEEL.Evaluator do
 
   def eval({:if, condition_ast, then_ast, else_ast}, context) do
     with {:ok, condition} <- eval(condition_ast, context) do
-      case condition do
-        true ->
+      # Table 50 defines textual if for every condition. The Boolean-only
+      # rule in §10.2.1.8 applies to a boxed conditional.
+      cond do
+        condition == true ->
           eval(then_ast, context)
 
-        false ->
+        condition in [false, nil] or
+            not (Semantics.legacy_profile?() or BFEEL.enabled?(context)) ->
           eval(else_ast, context)
 
-        nil ->
-          eval(else_ast, context)
-
-        _ ->
+        true ->
           Diagnostics.recover(
             {:error, error(:type_error, "if condition must be boolean")},
             :condition
@@ -329,6 +340,12 @@ defmodule Boxic.FEEL.Evaluator do
 
   def eval({:unary, :not, expr}, context) do
     with {:ok, value} <- eval(expr, context) do
+      value =
+        case value do
+          [single] -> single
+          other -> other
+        end
+
       if value not in [nil, true, false],
         do:
           Diagnostics.report(
@@ -427,10 +444,10 @@ defmodule Boxic.FEEL.Evaluator do
   defp property_value(%FeelTime{}, "timezone"), do: nil
 
   defp property_value(%Duration{kind: :year_month, months: months}, "years"),
-    do: decimal_new(div(months, 12))
+    do: decimal_new(component_quotient(months, 12))
 
   defp property_value(%Duration{kind: :year_month, months: months}, "months"),
-    do: decimal_new(rem(months, 12))
+    do: decimal_new(component_remainder(months, 12))
 
   defp property_value(%Duration{}, key) when key in ~w(years months), do: nil
 
@@ -444,8 +461,8 @@ defmodule Boxic.FEEL.Evaluator do
     do: seconds_component(seconds, 60, :remainder)
 
   defp property_value(%Duration{kind: :day_time, seconds: seconds}, "seconds") do
-    {whole, fraction} = Duration.split_seconds(seconds)
-    decimal_add(decimal_new(rem(whole, 60)), fraction)
+    {whole, fraction} = normalized_seconds(seconds)
+    decimal_add(decimal_new(component_remainder(whole, 60)), fraction)
   end
 
   defp property_value(%Duration{}, key) when key in ~w(days hours minutes seconds), do: nil
@@ -474,7 +491,7 @@ defmodule Boxic.FEEL.Evaluator do
   defp property_value(map, key), do: Map.get(map, key)
 
   defp descendant_values(context, key) do
-    Enum.flat_map(context, fn {entry_key, entry_value} ->
+    Enum.flat_map(OrderedContext.entries(context), fn {entry_key, entry_value} ->
       matches = if entry_key == key, do: [entry_value], else: []
       matches ++ nested_descendant_values(entry_value, key)
     end)
@@ -488,14 +505,33 @@ defmodule Boxic.FEEL.Evaluator do
 
   defp nested_descendant_values(_value, _key), do: []
 
-  defp seconds_component(seconds, divisor, :quotient) do
-    {whole, _fraction} = Duration.split_seconds(seconds)
-    decimal_new(div(whole, divisor))
+  # Table 67 bounds each subordinate component even for negative values.
+  # Borrow from the next higher unit, so recomposition preserves the value.
+  defp normalized_seconds(seconds) do
+    {whole, fraction} = Duration.split_seconds(seconds)
+
+    if not Semantics.legacy_profile?() and Decimal.negative?(fraction),
+      do: {whole - 1, Decimal.add(fraction, 1)},
+      else: {whole, fraction}
   end
 
-  defp seconds_component(seconds, divisor, :remainder) do
-    {whole, _fraction} = Duration.split_seconds(seconds)
-    decimal_new(rem(div(whole, divisor), if(divisor == 3_600, do: 24, else: 60)))
+  defp component_quotient(n, d),
+    do: if(Semantics.legacy_profile?(), do: div(n, d), else: Integer.floor_div(n, d))
+
+  defp component_remainder(n, d),
+    do: if(Semantics.legacy_profile?(), do: rem(n, d), else: Integer.mod(n, d))
+
+  defp seconds_component(seconds, divisor, kind) do
+    {whole, _fraction} = normalized_seconds(seconds)
+    units = component_quotient(whole, divisor)
+
+    case kind do
+      :quotient ->
+        decimal_new(units)
+
+      :remainder ->
+        decimal_new(component_remainder(units, if(divisor == 3_600, do: 24, else: 60)))
+    end
   end
 
   defp resolve_callable({:identifier, name}, context) do
@@ -576,12 +612,25 @@ defmodule Boxic.FEEL.Evaluator do
     {:ok, Enum.map(0..count, &Date.add(first, &1 * step))}
   end
 
-  defp iteration_values(%Range{start: %Decimal{} = first, end: %Decimal{} = last}) do
-    numeric_sequence(first, last, false)
+  defp iteration_values(%Range{start: %Decimal{} = first, end: %Decimal{} = last} = range) do
+    with {:ok, values} <- numeric_sequence(first, last, false),
+         do: {:ok, endpoints(values, range)}
+  end
+
+  defp iteration_values(%Range{start: %Date{} = first, end: %Date{} = last} = range) do
+    with {:ok, values} <- iteration_values({:sequence, first, last}),
+         do: {:ok, endpoints(values, range)}
   end
 
   defp iteration_values(_source),
-    do: {:error, error(:type_error, "for-expression source must be a list or numeric range")}
+    do:
+      {:error,
+       error(:type_error, "for-expression source must be a list or numeric or date range")}
+
+  defp endpoints(values, range) do
+    values = if range.start_inclusive, do: values, else: Enum.drop(values, 1)
+    if range.end_inclusive, do: values, else: Enum.drop(values, -1)
+  end
 
   defp numeric_sequence(first, last, descending_allowed?) do
     with {:ok, first_integer} <- decimal_integer(first),
@@ -701,6 +750,10 @@ defmodule Boxic.FEEL.Evaluator do
     end)
   end
 
+  defp apply_function(%Function{implementation: implementation}, args)
+       when is_function(implementation, 1),
+       do: invoke_callback(implementation, args)
+
   defp apply_function(%Function{params: params, body: body, closure: closure}, args) do
     with {:ok, args} <- order_function_args(params, args),
          true <- length(params) == length(args) do
@@ -741,24 +794,27 @@ defmodule Boxic.FEEL.Evaluator do
     Builtins.invoke(name, args)
   end
 
-  defp apply_function({:external_function, function}, args) when is_function(function, 1) do
+  defp apply_function({:external_function, function}, args) when is_function(function, 1),
+    do: invoke_callback(function, args)
+
+  defp apply_function(fun, args) when is_function(fun, length(args)) do
+    if Enum.any?(args, &match?({:named_arg, _name, _value}, &1)) do
+      {:error, error(:arity_error, "a host function does not accept named arguments")}
+    else
+      {:ok, apply(fun, OrderedContext.public(args))}
+    end
+  end
+
+  defp apply_function(_callee, _args),
+    do: {:error, error(:type_error, "attempted to call a non-function value")}
+
+  defp invoke_callback(function, args) do
     case function.(args) do
       {:ok, value} -> {:ok, value}
       {:error, %Error{} = error} -> {:error, error}
       {:error, reason} -> {:error, error(:evaluation_error, inspect(reason))}
     end
   end
-
-  defp apply_function(fun, args) when is_function(fun, length(args)) do
-    if Enum.any?(args, &match?({:named_arg, _name, _value}, &1)) do
-      {:error, error(:arity_error, "a host function does not accept named arguments")}
-    else
-      {:ok, apply(fun, args)}
-    end
-  end
-
-  defp apply_function(_callee, _args),
-    do: {:error, error(:type_error, "attempted to call a non-function value")}
 
   # Table 64 permits conversion from a singleton list to the expected
   # function parameter. Only unwrap once, as for other built-in arguments.
@@ -797,10 +853,9 @@ defmodule Boxic.FEEL.Evaluator do
 
     Enum.reduce_while(args, {:ok, %{}, names}, fn
       {:named_arg, name, value}, {:ok, bound, remaining} ->
-        if name in remaining do
-          {:cont, {:ok, Map.put(bound, name, value), List.delete(remaining, name)}}
-        else
-          {:halt, :error}
+        case Enum.find(remaining, &Names.equal?(&1, name)) do
+          nil -> {:halt, :error}
+          key -> {:cont, {:ok, Map.put(bound, key, value), List.delete(remaining, key)}}
         end
 
       value, {:ok, bound, [name | remaining]} ->

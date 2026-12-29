@@ -1,6 +1,7 @@
 defmodule Boxic.DMN.Imports do
   @moduledoc false
   alias Boxic.DMN.Model
+  alias Boxic.FEEL.Names
 
   def merge(%Model{} = model, candidates) do
     imported_models = imported_closure(model, candidates)
@@ -22,20 +23,45 @@ defmodule Boxic.DMN.Imports do
     end
   end
 
-  # An imported alias resolves its base type in the declaring document.
-  def item(model, type) do
-    case Map.fetch(model.item_definitions, type) do
+  # Type references use FEEL names, not the merged map's namespace#name
+  # keys. Look up names in the declaring document and its direct imports
+  # only. A transitive import can otherwise hide a direct declaration.
+  def item(model, type) when is_binary(type) do
+    local = Map.get(model.scopes, model.definitions.namespace, model)
+
+    case Map.fetch(local.item_definitions, type) do
       {:ok, item} ->
-        {scope(model, type), item}
+        {model, item}
 
       :error ->
-        model.item_definitions
-        |> Enum.sort_by(fn {id, _} -> precedence(model, id) end)
-        |> Enum.find_value(fn {id, item} ->
-          if is_binary(id) and is_binary(item.name) and name(model, id, item.name) == type,
-            do: {scope(model, id), item}
-        end)
+        key = Names.key(type)
+
+        case find_type(local, nil, key) do
+          nil -> imported_type(model, local.imports, key)
+          item -> {model, item}
+        end
     end
+  end
+
+  def item(_, _), do: nil
+
+  defp imported_type(model, imports, key) do
+    imports
+    |> Enum.sort_by(fn {_, import} -> import.position end)
+    |> Enum.find_value(fn {ns, import} ->
+      with %Model{} = source <- model.scopes[ns],
+           item when not is_nil(item) <- find_type(source, import.name, key) do
+        {scope(model, ns <> "#"), item}
+      end
+    end)
+  end
+
+  defp find_type(source, prefix, key) do
+    qualifier = if prefix in [nil, ""], do: "", else: prefix <> "."
+
+    Enum.find_value(source.item_definitions, fn {_id, item} ->
+      if is_binary(item.name) and Names.key(qualifier <> item.name) == key, do: item
+    end)
   end
 
   # §6.3.3 gives local definitions precedence, then imports in document order.

@@ -12,13 +12,22 @@ defmodule Boxic.DMN.View.Requirements do
 
   # Each figure is a partial DRD under §6.2.4. A service is expanded in its
   # own figure and shown collapsed when invoked by another element.
-  def render(root, anchors) do
+  def render(root, anchors, documents) do
     nodes = Enum.filter(children(root), &(kind(&1) in @nodes))
-    index = for n <- nodes, id = attr(n, "id"), into: %{}, do: {id, n}
+    ns = attr(root, "namespace")
+    allowed = [ns | Enum.map(all(root, "import"), &attr(&1, "namespace"))]
+
+    index =
+      for {namespace, document} <- Map.take(documents, allowed),
+          node <- children(document),
+          kind(node) in @nodes,
+          id = attr(node, "id"),
+          into: %{},
+          do: {{namespace, id}, node}
 
     env = %{
       index: index,
-      namespace: attr(root, "namespace"),
+      namespace: ns,
       labels: labels(root),
       anchors: anchors
     }
@@ -26,9 +35,9 @@ defmodule Boxic.DMN.View.Requirements do
     used =
       for node <- nodes,
           edge <- links(node),
-          source = lookup(href(edge), env),
+          {^ns, id} <- [key(href(edge), ns)],
           into: MapSet.new(),
-          do: attr(source, "id")
+          do: id
 
     visible =
       Enum.reject(
@@ -51,31 +60,33 @@ defmodule Boxic.DMN.View.Requirements do
     for item <- children(diagram),
         kind(item) in ["DMNShape", "DMNEdge"],
         label = one(one(item, "DMNLabel"), "Text"),
-        id = local_id(item, diagram, di, root),
+        id = label_key(item, diagram, di, root),
         into: %{},
         do: {id, value(label)}
   end
 
   # A foreign QName can share the local id of an unrelated element.
-  defp local_id(item, diagram, di, root) do
+  defp label_key(item, diagram, di, root) do
     case String.split(String.trim(attr(item, "dmnElementRef")), ":", parts: 2) do
       [id] ->
-        id
+        {attr(root, "namespace"), id}
 
       [prefix, id] ->
         ns = Enum.find_value([item, diagram, di, root], &attr(&1, "xmlns:" <> prefix))
-        if ns == attr(root, "namespace"), do: id
+        if ns, do: {ns, id}
     end
   end
 
   defp edge_label(node, env) do
-    case Map.fetch(env.labels, attr(node, "id")) do
+    case Map.fetch(env.labels, {env.namespace, attr(node, "id")}) do
       {:ok, text} -> ["<figcaption>", escape(text), "</figcaption>"]
       :error -> []
     end
   end
 
-  defp label(node, env), do: escape(Map.get(env.labels, attr(node, "id"), name(node)))
+  defp label(node, env),
+    do: escape(Map.get(env.labels, {env.namespace, attr(node, "id")}, name(node)))
+
   defp links(node), do: Enum.filter(children(node), &Map.has_key?(@links, kind(&1)))
 
   defp figures(node, env) do
@@ -86,11 +97,21 @@ defmodule Boxic.DMN.View.Requirements do
     end
   end
 
-  defp lookup(href, env) do
+  defp key(href, ns) do
     case String.split(href, "#", parts: 2) do
-      [ns, id] when ns == "" or ns == env.namespace -> env.index[id]
-      [id] -> env.index[id]
-      _ -> nil
+      ["", id] -> {ns, id}
+      [namespace, id] -> {namespace, id}
+      [id] -> {ns, id}
+    end
+  end
+
+  # Logic links belong to the displayed document. A foreign decision
+  # must never link to an identical local subtree.
+  defp lookup({ns, _id} = key, env) do
+    case env.index[key] do
+      nil -> nil
+      node when ns == env.namespace -> {node, env}
+      node -> {node, %{env | namespace: ns, anchors: %{}}}
     end
   end
 
@@ -124,9 +145,9 @@ defmodule Boxic.DMN.View.Requirements do
   end
 
   defp endpoint(ref, env) do
-    case lookup(ref, env) do
+    case lookup(key(ref, env.namespace), env) do
       nil -> ["<code>", escape(ref), "</code>"]
-      node -> shape(node, env, links(node) != [])
+      {node, scope} -> shape(node, scope, links(node) != [])
     end
   end
 
@@ -134,7 +155,7 @@ defmodule Boxic.DMN.View.Requirements do
     kind = @links[kind(edge)]
     href = href(edge)
 
-    case lookup(href, env) do
+    case lookup(key(href, env.namespace), env) do
       nil ->
         [
           "<figure class=single>",
@@ -149,11 +170,11 @@ defmodule Boxic.DMN.View.Requirements do
           "</p>"
         ]
 
-      source ->
+      {source, scope} ->
         [
           "<figure class=edge>",
           edge_label(edge, env),
-          shape(source, env, links(source) != []),
+          shape(source, scope, links(source) != []),
           arrow(kind),
           shape(target, env, partial),
           "</figure>"
@@ -239,26 +260,20 @@ defmodule Boxic.DMN.View.Requirements do
   end
 
   defp references(node, tag, env) do
-    for member <- all(node, tag), uniq: true do
-      ref = attr(member, "href") || ""
-
-      case lookup(ref, env) do
-        nil -> ref
-        local -> "#" <> attr(local, "id")
-      end
-    end
+    for member <- all(node, tag), uniq: true, do: key(attr(member, "href") || "", env.namespace)
   end
 
   defp members(refs, env) do
     nodes =
-      for ref <- refs do
+      for {ns, id} = ref <- refs do
         case lookup(ref, env) do
           nil ->
-            ["<small>Unresolved decision ", escape(ref), "</small>"]
+            prefix = if ns == env.namespace, do: "", else: ns
+            ["<small>Unresolved decision ", escape(prefix <> "#" <> id), "</small>"]
 
-          decision ->
+          {decision, scope} ->
             if kind(decision) == "decision",
-              do: shape(decision, env, links(decision) != []),
+              do: shape(decision, scope, links(decision) != []),
               else: "<small>Invalid decision reference</small>"
         end
       end

@@ -25,6 +25,22 @@ def witnesses():
             for y in [D("-1.5"), D("0.25"), D("3.01"), D("1e-400")]:
                 yield f"{x} ** ({y})", x**y
 
+        # Table 76. Use analytic cancellation and exact integer ratios
+        # rather than rounding the intermediate sum in the reference code.
+        for scale in [100, 400, 3100, 5000, 6143, 6144]:
+            x = D(f"9e{scale}")
+            for n in [1, 3, 7, 11]:
+                yield f"sum([{x},{n},-{x}])", D(n)
+                yield f"mean([{x},{n},-{x}])", D(n) / 3
+                yield f"median([0,{x},{x},{x}])", x
+                yield f"product([1e{scale},1e{scale},1e-{scale},{n},1e-{scale}])", D(n)
+            for exponent in [scale, -scale]:
+                unit = D(f"1e{exponent}")
+                for a, b, c in [(1, 2, 3), (2, 3, 7), (0, 0, 5), (1, 4, 9)]:
+                    # Sample variance from pairwise differences.
+                    squares = (a-b)**2 + (b-c)**2 + (c-a)**2
+                    yield f"stddev([{a*unit},{b*unit},{c*unit}])", (D(squares) / 6).sqrt() * unit
+
 
 cases = list(witnesses())
 runner = """
@@ -45,6 +61,7 @@ if len(lines) != len(cases):
     raise SystemExit(result.stdout[:300])
 with localcontext() as ctx:
     ctx.prec = 34
+    ctx.Emin, ctx.Emax = -6143, 6144
     for (expr, expected), line in zip(cases, lines):
         if +expected != D(line):
             raise SystemExit(f"{expr} produced {line}, expected {+expected}")

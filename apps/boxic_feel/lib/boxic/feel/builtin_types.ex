@@ -7,7 +7,7 @@ defmodule Boxic.FEEL.BuiltinTypes do
   @strings {:list, "string"}
   @context {:context, %{}}
   @entry {:context, %{"key" => "string", "value" => "Any"}}
-  @ordered ~w(number string boolean date time date_time day_time year_month)
+  @ordered ~w(number string date time date_time day_time year_month)
 
   def signatures("date", _),
     do: [
@@ -71,6 +71,7 @@ defmodule Boxic.FEEL.BuiltinTypes do
 
   def signatures("split", _), do: [{~w(string string), @strings}]
   def signatures("string_join", _), do: [{[@strings], "string"}, {[@strings, "string"], "string"}]
+  def signatures("not", _), do: [{["boolean"], "boolean"}]
   def signatures("is", _), do: [{~w(Any Any), "boolean"}]
 
   def signatures(name, _) when name in ~w(sqrt exp log round), do: [{["number"], "number"}]
@@ -100,7 +101,7 @@ defmodule Boxic.FEEL.BuiltinTypes do
       when name in ~w(all any sum product mean median stddev mode min max) do
     types =
       cond do
-        name in ~w(min max) -> @ordered
+        name in ~w(min max) -> ordered_types()
         name in ~w(all any) -> ["boolean"]
         true -> ["number"]
       end
@@ -151,9 +152,16 @@ defmodule Boxic.FEEL.BuiltinTypes do
     end
   end
 
+  def signatures("coincides", [_, _]) do
+    [
+      {~w(boolean boolean), "boolean"}
+      | for(t <- @ordered, args <- [[t, t], [{:range, t}, {:range, t}]], do: {args, "boolean"})
+    ]
+  end
+
   def signatures(name, [_, _])
-      when name in ~w(before after meets met_by overlaps overlaps_before overlaps_after finishes finished_by includes during starts started_by coincides) do
-    for t <- @ordered,
+      when name in ~w(before after meets met_by overlaps overlaps_before overlaps_after finishes finished_by includes during starts started_by) do
+    for t <- ordered_types(),
         range = {:range, t},
         args <- relation_args(name, t, range),
         do: {args, "boolean"}
@@ -161,10 +169,13 @@ defmodule Boxic.FEEL.BuiltinTypes do
 
   def signatures(_, _), do: []
 
+  defp ordered_types do
+    if Boxic.FEEL.Semantics.legacy_profile?(), do: ["boolean" | @ordered], else: @ordered
+  end
+
   defp relation_args(name, t, r) when name in ~w(before after),
     do: [[t, t], [r, t], [t, r], [r, r]]
 
-  defp relation_args("coincides", t, r), do: [[t, t], [r, r]]
   defp relation_args(name, t, r) when name in ~w(during starts finishes), do: [[t, r], [r, r]]
 
   defp relation_args(name, t, r) when name in ~w(includes started_by finished_by),

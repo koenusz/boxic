@@ -8,6 +8,7 @@ defmodule Boxic.FEEL.Types do
     Duration,
     ExternalFunctions,
     Function,
+    OrderedContext,
     Range,
     Semantics
   }
@@ -77,6 +78,12 @@ defmodule Boxic.FEEL.Types do
     if accepts?(value, target, context), do: {:ok, value}, else: :error
   end
 
+  # A decision service may obtain its input and result types from different
+  # documents. Resolve each declaration with its own namespace lookup.
+  def declared(type, context), do: {:declared, resolve(type || "Any", context)}
+
+  defp resolve({:declared, type}, _), do: type
+
   defp resolve(type, context) when is_binary(type) do
     tokens = String.split(type, ~r/(->|[<>:,])/, include_captures: true, trim: true)
 
@@ -102,6 +109,7 @@ defmodule Boxic.FEEL.Types do
   defp parse(["function", "<" | rest], context), do: parameters(rest, context, [])
 
   defp parse([name | rest], context) do
+    name = Boxic.FEEL.Names.primitive_name(name)
     name = Map.get(@aliases, name, name)
 
     cond do
@@ -201,7 +209,7 @@ defmodule Boxic.FEEL.Types do
       Enum.all?(fields, fn {k, t} -> Map.has_key?(value, k) and accepts?(value[k], t, context) end)
 
   defp accepts?(%Function{} = fun, {:function, args, output}, context) do
-    params = Enum.map(fun.params, fn {_, type} -> resolve(type || "Any", context) end)
+    params = Enum.map(fun.params, fn {_, type} -> resolve(type || "Any", fun.closure) end)
     bindings = Map.new(Enum.zip(fun.params, args), fn {{key, _}, type} -> {key, type} end)
     bindings = Map.put(bindings, :closure, fun.closure)
     arguments?(args, params, context) and conforms?(infer(fun.body, bindings), output, context)
@@ -261,6 +269,10 @@ defmodule Boxic.FEEL.Types do
     end
   end
 
+  defp infer({:alternatives, branches, _dependencies}, bindings),
+    do: BuiltinTypes.common(Enum.map(branches, &infer(&1, bindings)))
+
+  defp infer({:declared, type}, _), do: type
   defp infer({:function, params, body}, bindings), do: {:closure, params, body, bindings}
 
   defp infer({:unary, :negate, expr}, bindings), do: infer(expr, bindings)
@@ -293,7 +305,7 @@ defmodule Boxic.FEEL.Types do
   defp infer({:if, condition, yes, no}, bindings) do
     case known(condition, bindings) do
       {:literal, true} -> infer(yes, bindings)
-      {:literal, false} -> infer(no, bindings)
+      {:literal, _} -> infer(no, bindings)
       _ -> BuiltinTypes.common([infer(yes, bindings), infer(no, bindings)])
     end
   end
@@ -338,8 +350,20 @@ defmodule Boxic.FEEL.Types do
   end
 
   defp infer({:context, entries}, bindings) do
-    {type, _scope} = infer_fields(entries, bindings)
-    type
+    {named, result} = Enum.split_with(entries, fn {name, _} -> not is_nil(name) end)
+
+    case Boxic.FEEL.ContextOrder.order(named, bindings.closure) do
+      {:ok, ordered} ->
+        {type, scope} = infer_fields(ordered, bindings)
+
+        case result do
+          [{nil, body}] -> infer(body, scope)
+          _ -> type
+        end
+
+      :cycle ->
+        :unknown
+    end
   end
 
   defp infer({:list, items}, bindings),
@@ -412,9 +436,10 @@ defmodule Boxic.FEEL.Types do
   defp bind_arguments([], [], bound), do: {:ok, bound}
 
   defp bind_arguments(names, [{:named_arg, key, expr} | rest], bound) do
-    if key in names,
-      do: bind_arguments(List.delete(names, key), rest, Map.put(bound, key, expr)),
-      else: :error
+    case Enum.find(names, &Boxic.FEEL.Names.equal?(&1, key)) do
+      nil -> :error
+      name -> bind_arguments(List.delete(names, name), rest, Map.put(bound, name, expr))
+    end
   end
 
   defp bind_arguments([key | names], [expr | rest], bound),
@@ -732,7 +757,8 @@ defmodule Boxic.FEEL.Types do
        )}
 
   defp value_type(value) when is_non_struct_map(value),
-    do: {:context, Map.new(value, fn {key, v} -> {key, value_type(v)} end)}
+    do:
+      {:context, Map.new(OrderedContext.entries(value), fn {key, v} -> {key, value_type(v)} end)}
 
   defp value_type(value) when is_list(value),
     do: {:list, BuiltinTypes.common(Enum.map(value, &value_type/1))}

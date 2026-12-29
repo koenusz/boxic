@@ -136,4 +136,11 @@ defmodule Boxic.DMN.XMLDataTest do
     assert {:error, {:invalid_value, ["d"]}} =
              XMLData.context("<d>2025-01-01+14:30</d>", %{["d"] => :date})
   end
+
+  test "Table 72 separates list items only at XML Schema whitespace" do
+    xml = "<d>  Hello\u00A0world&#x9;two&#xA;three&#xD; </d>"
+
+    assert {:ok, %{"d" => ["Hello\u00A0world", "two", "three"]}} =
+             XMLData.context(xml, %{["d"] => {:list, :string}})
+  end
 end

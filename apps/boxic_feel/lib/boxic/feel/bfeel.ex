@@ -24,7 +24,7 @@ defmodule Boxic.FEEL.BFEEL do
     boolean:
       ~w(contains ends_with starts_with matches is before after meets met_by overlaps_before
          overlaps_after finishes finished_by includes during starts started_by coincides overlaps
-         list_contains all any even odd),
+         list_contains all any even odd not),
     number:
       ~w(string_length day_of_year week_of_year count sum mean product median stddev abs sqrt exp
          log modulo round floor ceiling decimal round_up round_down round_half_up round_half_down

@@ -102,6 +102,9 @@ defmodule Boxic.FEEL.Semantics do
 
   def equal(left, right)
       when is_map(left) and is_map(right) and not is_struct(left) and not is_struct(right) do
+    left = Map.delete(left, Boxic.FEEL.OrderedContext)
+    right = Map.delete(right, Boxic.FEEL.OrderedContext)
+
     if Map.keys(left) |> Enum.sort() == Map.keys(right) |> Enum.sort() do
       left
       |> Enum.map(fn {key, value} -> equal(value, Map.fetch!(right, key)) end)
