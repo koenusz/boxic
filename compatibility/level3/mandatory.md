@@ -70,7 +70,8 @@ MIX_ENV=test mix run compatibility/level3/check_mandatory.exs
 The check compares 22 independent expressions with fixed expectations.
 Invalid arguments require a null result and an error diagnostic under §7.3.8.
 A syntax error, exception or silent null fails that check. At `33d70d0`
-eight passed and fourteen disagreed. These counts describe the baseline only.
+eight passed and fourteen disagreed. After the corrections in `d90217b`,
+all 22 passed.
 
 | Source | Baseline disagreement | Expected behavior |
 | --- | --- | --- |
@@ -85,7 +86,13 @@ eight passed and fourteen disagreed. These counts describe the baseline only.
    wildcard rule returning `1` with a default of `2`. The table is complete
    (§8.2.4) and cannot declare a default (§10.3.2.10). Two copies of that
    rule without a default also passed validation under UNIQUE (§8.2.11).
-   Verify both cases, disjoint rows and finite declared domains. A runtime
+   [Coverage tests](../../apps/boxic_dmn/test/document_table_coverage_test.exs)
+   now check both cases, disjoint rows and finite domains. Static checks
+   recognize unconditional rows and all-dash rows over declared domains or
+   non-null literal inputs. Without a domain, a dash can miss null. For
+   explicitly enumerated literal domains the validator checks up to 1,024
+   combinations, using literal rows and dashes. Dynamic rows, arbitrary
+   predicates and larger products still require separate evidence. A runtime
    conflict check only observes the inputs actually evaluated. The standard
    constrains models without prescribing a general static decision procedure.
 2. **Property representation.** For §§2.2.1–3, 6.2, 7.2, 8.2 and 10.2, compare
@@ -102,7 +109,8 @@ eight passed and fourteen disagreed. These counts describe the baseline only.
 4. **XML instance and model boundaries.** For §10.3.3 reconcile the prose
    distinguishing prefixes with Table 71's local-name example. The current
    [mapper](../../apps/boxic_dmn/lib/boxic/dmn/xml_data.ex) uses local names
-   and caller-supplied type paths. Test colliding local names and mappings
-   into §10.4 services. For §7.3.5 distinguish XML access to optional
+   with [lexical prefixes for collisions](../../apps/boxic_dmn/test/xml_data_test.exs)
+   and caller-supplied type paths. Review this interpretation for §10.4
+   services. For §7.3.5 distinguish XML access to optional
    `importedValues` from execution of a selector in an external language.
    Record any unsupported selector separately from the optional function kinds.
