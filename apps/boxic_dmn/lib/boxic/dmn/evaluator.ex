@@ -1140,9 +1140,13 @@ defmodule Boxic.DMN.Evaluator do
         id == name or (is_binary(node.name) and Imports.name(model, id, node.name) == name)
       end)
 
-    case Enum.min_by(matches, fn {id, _} -> {id != name, Imports.precedence(model, id)} end, fn ->
-           nil
-         end) do
+    # Public evaluation selects by name. XML ID is a fallback. Requirement
+    # references continue to resolve by ID directly in the model indexes.
+    rank = fn {id, node} ->
+      {Imports.name(model, id, node.name) != name, Imports.precedence(model, id)}
+    end
+
+    case Enum.min_by(matches, rank, fn -> nil end) do
       nil -> {:error, {error, name}}
       {id, node} -> {:ok, id, node}
     end

@@ -487,21 +487,31 @@ defmodule Boxic.DMN.XML.Loader do
       type_language: attr(document, "typeLanguage")
     }
 
+    # Names and XML IDs occupy different domains. Reserve IDs document-wide
+    # before indexing, so an optional ID cannot shadow an explicit href target.
+    ids = MapSet.new(nodes(document, "descendant-or-self::*/@id"), &xpath_string(&1, "."))
+    names = MapSet.new(nodes(document, "./*/@name"), &xpath_string(&1, "."))
+    reserved = {ids, MapSet.union(ids, names)}
+
     {input_data, input_issues} =
-      document |> nodes("./*[local-name()='inputData']") |> index_nodes(&parse_input_data/1)
+      document
+      |> nodes("./*[local-name()='inputData']")
+      |> index_nodes(&parse_input_data/1, reserved)
 
     {decisions, decision_issues} =
-      document |> nodes("./*[local-name()='decision']") |> index_nodes(&parse_decision/1)
+      document
+      |> nodes("./*[local-name()='decision']")
+      |> index_nodes(&parse_decision/1, reserved)
 
     {bkms, bkm_issues} =
       document
       |> nodes("./*[local-name()='businessKnowledgeModel']")
-      |> index_nodes(&parse_bkm/1)
+      |> index_nodes(&parse_bkm/1, reserved)
 
     {decision_services, service_issues} =
       document
       |> nodes("./*[local-name()='decisionService']")
-      |> index_nodes(&parse_decision_service/1)
+      |> index_nodes(&parse_decision_service/1, reserved)
 
     item_definitions =
       document
@@ -983,16 +993,20 @@ defmodule Boxic.DMN.XML.Loader do
     }
   end
 
-  defp index_nodes(nodes, parser) do
-    Enum.reduce(nodes, {%{}, []}, fn node, {items, issues} ->
+  defp index_nodes(nodes, parser, {ids, reserved}) do
+    Enum.reduce(Enum.with_index(nodes, 1), {%{}, []}, fn {node, position}, {items, issues} ->
       item = parser.(node)
 
       cond do
         is_nil(item.id) and is_binary(Map.get(item, :name)) ->
-          item = Map.put(item, :id, item.name)
+          id =
+            if MapSet.member?(ids, item.name) or Map.has_key?(items, item.name) do
+              available_id("_boxic_#{struct_name(item)}_#{position}", reserved)
+            else
+              item.name
+            end
 
-          {Map.put(items, item.name, item),
-           [{:missing_id, struct_name(item), item.name} | issues]}
+          {Map.put(items, id, %{item | id: id}), [{:missing_id, struct_name(item), id} | issues]}
 
         is_nil(item.id) ->
           {items, [{:missing_id, struct_name(item), item.name} | issues]}
@@ -1004,6 +1018,12 @@ defmodule Boxic.DMN.XML.Loader do
           {Map.put(items, item.id, item), issues}
       end
     end)
+  end
+
+  defp available_id(candidate, reserved) do
+    if MapSet.member?(reserved, candidate),
+      do: available_id(candidate <> "_", reserved),
+      else: candidate
   end
 
   defp reference(node) do
