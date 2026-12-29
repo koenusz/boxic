@@ -177,10 +177,21 @@ defmodule Boxic.FEEL.Parser do
     end
   end
 
-  defp parse_in_tests([:lparen | _] = tokens) do
-    case parse_postfix(tokens) do
-      {:ok, expression, rest} -> {:ok, expression, rest}
-      {:error, _error} -> parse_unary_test_list(tl(tokens), [])
+  # A group, interval and unary list can share an arbitrarily large first
+  # expression. Parse that prefix once, even for nested membership tests.
+  defp parse_in_tests([:lparen | rest]) do
+    with {:ok, expression, tail} <- parse_group_or_range(rest, true) do
+      parse_postfix_tail(expression, tail)
+    end
+  end
+
+  # In an unparenthesized membership comparison, the following Boolean
+  # operator belongs to the enclosing expression, e.g. x in > 0 and y in < 3.
+  defp parse_in_tests([op, first | _] = tokens)
+       when op in [:eq, :neq, :lt, :lte, :gt, :gte] and
+              first not in [:if, :for, :some, :every, :function] do
+    with {:ok, operand, rest} <- parse_addition(tl(tokens)) do
+      {:ok, {:unary_test, op, operand}, rest}
     end
   end
 
@@ -210,18 +221,15 @@ defmodule Boxic.FEEL.Parser do
   defp entry_test(tokens), do: parse_expression(tokens)
 
   defp parse_unary_test([op | rest]) when op in [:eq, :neq, :lt, :lte, :gt, :gte] do
-    with {:ok, operand, rest2} <- parse_addition(rest) do
+    with {:ok, operand, rest2} <- parse_expression(rest) do
       {:ok, {:unary_test, op, operand}, rest2}
     end
   end
 
   defp parse_unary_test(tokens), do: parse_comparison(tokens)
 
-  defp parse_unary_test_list([:rparen | rest], tests) when tests != [],
-    do: {:ok, {:unary_tests, Enum.reverse(tests)}, rest}
-
   defp parse_unary_test_list(tokens, tests) do
-    with {:ok, test, rest} <- parse_unary_test(tokens) do
+    with {:ok, test, rest} <- parse_expression(tokens) do
       case rest do
         [:comma | rest2] -> parse_unary_test_list(rest2, [test | tests])
         [:rparen | rest2] -> {:ok, {:unary_tests, Enum.reverse([test | tests])}, rest2}
@@ -519,15 +527,7 @@ defmodule Boxic.FEEL.Parser do
   defp parse_primary([:lbracket | rest]), do: parse_list_or_range(rest)
   defp parse_primary([:rbracket | rest]), do: parse_alternative_range(rest)
 
-  defp parse_primary([:lparen, op | rest]) when op in [:eq, :neq, :lt, :lte, :gt, :gte] do
-    with {:ok, operand, [:rparen | rest2]} <- parse_addition(rest) do
-      {:ok, {:unary_test, op, operand}, rest2}
-    else
-      _ -> {:error, error(:invalid_syntax, "invalid unary-test value")}
-    end
-  end
-
-  defp parse_primary([:lparen | rest]), do: parse_group_or_range(rest)
+  defp parse_primary([:lparen | rest]), do: parse_group_or_range(rest, false)
 
   defp parse_primary(_tokens), do: {:error, error(:invalid_syntax, "expected expression")}
 
@@ -641,18 +641,19 @@ defmodule Boxic.FEEL.Parser do
     end
   end
 
-  defp parse_group_or_range(tokens) do
+  defp parse_group_or_range(tokens, allow_tests) do
     with {:ok, expr, rest} <- parse_expression(tokens) do
       case rest do
         [:range_dots | rest2] -> parse_range_rest(false, expr, rest2)
         [:rparen | rest2] -> {:ok, expr, rest2}
+        [:comma | rest2] when allow_tests -> parse_unary_test_list(rest2, [expr])
         _ -> {:error, error(:invalid_syntax, "missing closing parenthesis")}
       end
     end
   end
 
   defp parse_range_rest(start_inclusive, start_ast, tokens) do
-    with {:ok, finish_ast, rest} <- parse_addition(tokens) do
+    with {:ok, finish_ast, rest} <- parse_expression(tokens) do
       case rest do
         [:rbracket | rest2] ->
           {:ok, {:range, start_inclusive, true, start_ast, finish_ast}, rest2}

@@ -28,4 +28,28 @@ defmodule Boxic.FEEL.IntervalDelimiterTest do
       assert {:error, %{code: :invalid_syntax}} = FEEL.parse(source)
     end
   end
+
+  test "rule 16 permits a full expression at either endpoint and in comparison tests" do
+    for source <- [
+          "2 in [1..if true then 3 else 4]",
+          "2 in [if false then 5 else 1..3]",
+          "2 in (< if true then 3 else 4)",
+          "2 in (< 1, > if true then 1 else 3)",
+          "2 in [1..if true then 2 else 1 / 0]",
+          "1 in [1..if some x in [1] satisfies x = 1 then 2 else 0]",
+          "2 in < if true then 3 else 4",
+          "2 in > 1 and 2 in < 3"
+        ] do
+      assert {:ok, true} == FEEL.evaluate(source), source
+    end
+
+    assert {:ok, true} = FEEL.evaluate_unary_test("< if true then 3 else 4", Decimal.new(2))
+    assert {:error, _} = FEEL.parse("2 in (1,)")
+    assert {:error, _} = FEEL.parse("(1,2)")
+  end
+
+  test "nested membership lists consume the first expression only once" do
+    source = Enum.reduce(1..32, "true", fn _, inner -> "true in (" <> inner <> ",false)" end)
+    assert {:ok, true} = FEEL.evaluate(source)
+  end
 end
